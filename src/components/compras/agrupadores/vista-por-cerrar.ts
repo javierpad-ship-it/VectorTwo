@@ -102,7 +102,8 @@ export const ETIQUETA_FILTRO_LLEGADA: Record<FiltroLlegada, string> = { todas: "
 export function totalesDe(grupos: readonly GrupoLlegadaApi[]): TotalesLlegadasApi {
   const embarques = grupos.filter((g) => g.tipo === "embarque").length;
   const compras = grupos.length - embarques;
-  return { llegadas: grupos.length, embarques, compras, unidades: grupos.reduce((t, g) => t + g.vencido, 0) };
+  // 08o (cambio mínimo de backend para compilar; el texto de «de ellas N sin OC emitida» lo hace frontend): lo sin OC emitida va aparte.
+  return { llegadas: grupos.length, embarques, compras, unidades: grupos.reduce((t, g) => t + g.vencido, 0), unidades_posibles: grupos.reduce((t, g) => t + (g.tipo === "embarque" ? g.vencido_posibles : 0), 0) };
 }
 
 /** «Stock cargado hasta nov-2026 · periodo actual dic-2026 · 3 llegadas · 850 u por cerrar o reprogramar. Todo esto el flujo lo sigue esperando en dic-2026.» */

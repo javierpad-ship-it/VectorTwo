@@ -73,7 +73,7 @@ import type {
   TipoEmbarque,
 } from "./tipos";
 import { CAUSAS_FECHA, ESTADOS_HITO, HITOS } from "./tipos";
-import type { EstadoCompra, Mes, Moneda, TallasCompra, TipoLinea } from "@/lib/compras/tipos";
+import type { EstadoCompra, EtapaCompra, Mes, Moneda, TallasCompra, TipoLinea } from "@/lib/compras/tipos";
 
 export type {
   AccionAgrupadorEvento,
@@ -174,6 +174,7 @@ export const ESTADO_HTTP_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, number> =
   cierre_modificado: 409,
   llegada_antes_de_compra: 409,
   fecha_compra_posterior: 409,
+  sin_oc_vencido: 409,
   no_previa_oc: 409,
   sin_suelto: 409,
   solo_compra_propia: 403,
@@ -238,6 +239,7 @@ export const MENSAJE_ERROR_AGRUPADOR: Record<CodigoErrorAgrupador, string> = {
   cierre_modificado: "Las recepciones de ese cierre ya no son las que dejó: no se puede deshacer.",
   llegada_antes_de_compra: "El mes nuevo no puede ser anterior al de la compra.",
   fecha_compra_posterior: TEXTO_FECHA_COMPRA_POSTERIOR,
+  sin_oc_vencido: "Una de las compras vencidas no tiene la OC emitida: no se puede cerrar. Si no llegó, reprográmala; si llegó, completa la aprobación y emite la OC antes de cerrar.",
   no_previa_oc: "La compra ya tiene la OC emitida (o se desestimó): su llegada se mueve desde el embarque o, si está vencida, con «Reprogramar».",
   sin_suelto: "Esa llegada está entera en un embarque: se mueve desde el embarque, no desde aquí.",
   solo_compra_propia: "Solo puedes mover la llegada de tus propias compras. Para esta, pide el cambio al planner, al gerente de compras o a quien la creó.",
@@ -365,8 +367,14 @@ export type PaqueteApi = {
    * paquete, o uno de tipo `embarque` con recepciones en asignaciones de este paquete; el más reciente). `null` si no hay o si al paquete
    * le queda pendiente. Solo lo llena el detalle del embarque.
    */
-  cierre: CierreDetalleApi | null;
+  cierre: CierrePaqueteApi | null;
 } & IngresoPaqueteApi;
+
+/**
+ * 08o (§5.3, R-7): el cierre de un paquete más lo que le queda de compras sin OC emitida (borrador, no históricas), que no se cierran:
+ * «Cerrado sin mover stock (quedan 100 u sin OC emitida)». `quedan_posibles = 0` = no queda nada sin OC emitida.
+ */
+export type CierrePaqueteApi = CierreDetalleApi & { quedan_posibles: number };
 
 /** 08e §5.5: cuándo y quién hizo un cierre sin mover stock (para «Recibido · Cerrado sin mover stock el 04-dic (P)»). */
 export type CierreDetalleApi = { at: string; por: { perfil_id: string | null; nombre: string } };
@@ -480,31 +488,48 @@ export type EmbarqueDetalleApi = EmbarqueApi & {
 // ─── Tarjetas de embarques y validación (ficha 08f, §2 y §4) ───
 
 /**
- * Lo que falta ingresar al stock de un embarque (08f §2 y §4.1). «Por ingresar» = Σ `pendiente` de las asignaciones no históricas de compras
- * que cuentan (`confirmada`/`recibida`); los borradores van aparte en `borrador` y no suman. El mes de cada asignación es `mesDeDestino`.
+ * Lo que falta ingresar al stock de un embarque (08f §2 y §4.1; 08o §4.1). Lo FIRME = Σ `pendiente` de las asignaciones no históricas de
+ * compras que cuentan (`confirmada`/`recibida`): `por_ingresar`, `asignadas`, `ocs` y `por_mes[].unidades`. Lo SIN OC EMITIDA (08o, decisión
+ * 561) = lo mismo de compras en borrador (cualquier etapa previa a la OC): `borrador`, `por_mes[].posibles`, `por_marca[].posibles` y
+ * `compras_sin_oc`. La insignia, el orden, el color, «Entra al stock» y el filtro «Con pendiente» miran firme + sin OC emitida (decisión 560).
+ * El mes de cada asignación es `mesDeDestino`.
  */
 export type IngresoEmbarqueApi = {
-  /** Σ `por_mes.unidades`; solo compras que cuentan. */
+  /** Σ `por_mes.unidades`: solo lo firme (lo que se valida contra «Por recibir»). */
   por_ingresar: number;
-  /** Unidades asignadas (no históricas) de compras que cuentan: el «de 10.000» de «Por ingresar: 3.000 u de 10.000». */
+  /** Unidades asignadas (no históricas) de compras que cuentan: con `borrador`, el «de 15.000» de «Por ingresar». */
   asignadas: number;
-  /** Pendiente de asignaciones de compras en borrador («+ 2.000 u en borrador (no cuentan)»). */
+  /** 08o: pendiente sin OC emitida (compras en borrador, no históricas) = Σ `por_mes.posibles`. Mueve el Flujo como posible. */
   borrador: number;
-  /** Por mes de ingreso, ordenado por mes; solo meses con unidades. `paquetes` = códigos de los paquetes con ingreso propio en ese mes. */
-  por_mes: { mes: Mes; unidades: number; paquetes: string[] }[];
-  /** Por `agrupacion_marca ?? marca ?? "Sin marca"`: las 5 mayores (unidades desc) y, si hay más, «Otras» con el resto. */
-  por_marca: { etiqueta: string; unidades: number }[];
-  /** Menor mes con por ingresar > 0 («Entra al stock»; si es nulo, la pantalla usa `periodo_llegada`). */
+  /**
+   * Por mes de ingreso, ordenado por mes; entra un mes si `unidades + posibles > 0` (08o: puede venir con `unidades = 0`). `unidades` = firme;
+   * `posibles` = sin OC emitida. `paquetes` = códigos de los paquetes con ingreso propio en ese mes (de lo firme o de lo sin OC emitida).
+   */
+  por_mes: { mes: Mes; unidades: number; posibles: number; paquetes: string[] }[];
+  /**
+   * Por `agrupacion_marca ?? marca ?? "Sin marca"`: las 5 mayores por `unidades + posibles` (desc; nombre al empatar) y, si hay más, «Otras»
+   * con el resto (suma los dos). `unidades` = firme; `posibles` = sin OC emitida.
+   */
+  por_marca: { etiqueta: string; unidades: number; posibles: number }[];
+  /** Menor mes con `unidades + posibles > 0` («Entra al stock»; si es nulo, la pantalla usa `periodo_llegada`). */
   primer_mes: Mes | null;
-  /** La única insignia (precedencia: cancelado > ingreso_vencido > retrasado > ingreso_pendiente > sin_pendientes). */
+  /** La única insignia, sobre firme + sin OC emitida (precedencia: cancelado > ingreso_vencido > retrasado > ingreso_pendiente > sin_pendientes). */
   estado: EstadoTarjetaEmbarque;
   /** Ingreso CD (aaaa-mm-dd), solo si `estado = "retrasado"` («Retrasado · en CD desde 12-mar-2026»). */
   en_cd_desde: string | null;
-  /** `numero_oc` (o `numero` si no tiene) de las compras con por ingresar > 0, sin repetir y en orden. */
+  /** `numero_oc` (o `numero` si no tiene) de las compras FIRMES con por ingresar > 0, sin repetir y en orden. */
   ocs: string[];
+  /**
+   * 08o: las compras sin OC emitida (borrador) con pendiente > 0, por número. `numero_oc` puede venir (aprobación JPA o SA con el número ya
+   * reservado: «C-000141 (OC 4530, por aprobar)»); `etapa` es una de las previas a la OC.
+   */
+  compras_sin_oc: CompraSinOcApi[];
   /** Huella de contenido (md5, 32 hex): la que `POST …/validacion` debe reenviar en `huella`. */
   huella: string;
 };
+
+/** 08o: una compra sin OC emitida de un embarque (`IngresoEmbarqueApi.compras_sin_oc`). */
+export type CompraSinOcApi = { numero: string; numero_oc: string | null; etapa: EtapaCompra };
 
 /** La validación abierta de un embarque (08f §4.1). Vigente si la `revision` y la huella son las de ahora; si no, «cambió después». */
 export type ValidacionEmbarqueApi = {
@@ -753,9 +778,14 @@ export type OcMovidaApi = {
 export type EfectoTarjetaApi = {
   embarque_id: string | null;
   codigo: string | null;
+  /** Firme (`IngresoEmbarqueApi.por_ingresar`) antes y después. */
   por_ingresar_antes: number;
   por_ingresar_despues: number;
-  por_mes_despues: { mes: Mes; unidades: number }[];
+  /** 08o (§4.3): sin OC emitida (`IngresoEmbarqueApi.borrador`) antes y después: «por ingresar 300 → 0 u (de ellas 100 → 0 sin OC emitida)». */
+  posibles_antes: number;
+  posibles_despues: number;
+  /** Meses con `unidades + posibles > 0` después (`unidades` firme, `posibles` sin OC emitida), por mes. */
+  por_mes_despues: { mes: Mes; unidades: number; posibles: number }[];
   /** El embarque tiene una validación abierta contra «Por recibir»: quedará desactualizada (su revisión sube). */
   validacion_caduca: boolean;
 };
@@ -839,8 +869,11 @@ export type PartirCuerpo = {
 
 // ─── 08e · «Por cerrar»: llegadas vencidas, cierres sin mover stock y reprogramar (ficha 08e, §4.2) ───
 
-/** Unidades vencidas de una compra dentro de un grupo («C-000031 · OC 4512 · 300 u»). */
-export type CompraLlegadaApi = { id: string; numero: string; numero_oc: string | null; proveedor: string; unidades: number };
+/**
+ * Unidades vencidas de una compra dentro de un grupo («C-000031 · OC 4512 · 300 u»). 08o: `sin_oc` = la compra está en borrador (sin OC
+ * emitida: sus unidades van en `vencido_posibles`, no se cierran); `etapa` = su etapa comercial (`oc_emitida` en las firmes).
+ */
+export type CompraLlegadaApi = { id: string; numero: string; numero_oc: string | null; proveedor: string; unidades: number; sin_oc: boolean; etapa: EtapaCompra };
 
 /**
  * Por qué un grupo (o un paquete) no se puede cerrar todavía (08e, B1): alguna compra tiene fecha de un mes POSTERIOR al de su llegada
@@ -849,13 +882,22 @@ export type CompraLlegadaApi = { id: string; numero: string; numero_oc: string |
  * disponible (si de verdad llegó después).
  */
 export type BloqueoCierreApi = {
-  motivo: "fecha_compra_posterior";
+  /**
+   * 08o (§4.2, decisión 563): `sin_oc_vencido` = el grupo tiene vencida alguna compra sin OC emitida (no se cierra; se reprograma o, si es
+   * mixto, se usa «Partir ingreso…»). Tiene precedencia: si concurre con `fecha_compra_posterior`, el motivo es `sin_oc_vencido`, `texto`
+   * trae las dos frases (primero la de sin OC emitida) y `compras` todas.
+   */
+  motivo: "fecha_compra_posterior" | "sin_oc_vencido";
   texto: string;
+  /** Las compras que enlazar. En una de sin OC emitida, `fecha_compra` es la de la compra y `mes_llegada` el primer mes vencido. */
   compras: { id: string; numero: string; fecha_compra: string; mes_llegada: Mes }[];
 };
 
-/** Lo que el mismo embarque tiene por ingresar en un mes posterior a k' (no se cierra: «T2 llega ene-2027»). */
-export type NoVencidoApi = { mes: Mes; unidades: number; paquetes: string[] };
+/**
+ * Lo que el mismo embarque tiene por ingresar en un mes posterior a k' (no se cierra: «T2 llega ene-2027»). `unidades` = firme; 08o:
+ * `posibles` = sin OC emitida. El mes entra si `unidades + posibles > 0`.
+ */
+export type NoVencidoApi = { mes: Mes; unidades: number; posibles: number; paquetes: string[] };
 
 /**
  * El vencido de un embarque por paquete (`paquete = null` = «Sin paquete»: las asignaciones directas). Solo se actúa por paquete desde el
@@ -864,7 +906,10 @@ export type NoVencidoApi = { mes: Mes; unidades: number; paquetes: string[] };
 export type PaqueteLlegadaApi = {
   paquete: { id: string; codigo: string; nombre: string; ingreso_propio: boolean; fecha_ingreso: string | null } | null;
   meses: Mes[];
+  /** Vencido firme (lo que se cerraría). */
   vencido: number;
+  /** 08o: vencido sin OC emitida del paquete (no se cierra; bloquea el cierre con `sin_oc_vencido`). */
+  vencido_posibles: number;
   compras: CompraLlegadaApi[];
   /** Alguna unidad recibida de una recepción heredada (FIFO, sin dirigir): el vencido es una estimación. */
   estimado: boolean;
@@ -883,14 +928,19 @@ export type GrupoEmbarqueLlegadaApi = {
   id: string;
   rotulo: string;
   embarque: EmbarqueApi;
-  /** Σ por ingresar con mes de ingreso ≤ k' (= Σ `ingreso.por_mes` con `mes ≤ k'`). */
+  /** Σ por ingresar FIRME vencido (mes de su entrega ≤ k'). */
   vencido: number;
+  /** 08o: Σ vencido sin OC emitida. El grupo existe si `vencido + vencido_posibles > 0`. */
+  vencido_posibles: number;
   meses: Mes[];
   paquetes: PaqueteLlegadaApi[];
   no_vencido: NoVencidoApi[];
   compras: CompraLlegadaApi[];
   estimado: boolean;
-  /** Compras en borrador con algo asignado vencido: no se cierran (y, mientras sigan asignadas, el embarque no pasa a recibido). */
+  /**
+   * Compras en borrador con algo asignado vencido: no se cierran (y, mientras sigan asignadas, el embarque no pasa a recibido). 08o: la
+   * pantalla no muestra su aviso cuando `bloqueo_cierre.motivo = "sin_oc_vencido"` (sería redundante).
+   */
   borradores_excluidos: number;
   desalineadas: number;
   /** Estado del embarque tras cerrarlo entero (`recibido` o `null` = no cambia). */
@@ -960,7 +1010,10 @@ export type TotalesLlegadasApi = {
   llegadas: number;
   embarques: number;
   compras: number;
+  /** Unidades vencidas firmes. */
   unidades: number;
+  /** 08o: unidades vencidas sin OC emitida («850 u, de ellas 300 sin OC emitida» = `unidades + unidades_posibles` y `unidades_posibles`). */
+  unidades_posibles: number;
 };
 
 /** `GET /api/compras/llegadas`. `grupos` en orden de ingreso al stock (del más antiguo al más reciente). `sin_mes`: aún no hay stock publicado. */

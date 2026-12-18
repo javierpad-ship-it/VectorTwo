@@ -635,7 +635,7 @@ describe("A-8 · por agrupación de marca en la ruta", () => {
     const r = await leer(await GET(pedir()));
     expect(r.s).toBe(200);
     const d = r.j.data;
-    expect(d.version_metodo).toBe(4);
+    expect(d.version_metodo).toBe(5); // 08o: sube a 5 (aviso de posibles vencidas partido)
     expect(d.agrupaciones).toEqual([
       { id: "x", nombre: "AG-1", orden: 10, activa: true },
       { id: "y", nombre: "AG-2", orden: 20, activa: true },

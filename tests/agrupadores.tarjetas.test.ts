@@ -46,6 +46,7 @@ const asig = (p: Omit<Partial<AsignacionTarjeta>, "compra"> & { compra?: Partial
 // ─── R-1 · por ingresar ───
 
 describe("R-1: por ingresar = Σ por_mes; sin borradores, históricas ni canceladas; los borradores aparte", () => {
+  // 08o (decisión 561): el borrador sigue aparte de `por_ingresar`, pero ahora entra en `por_mes` como `posibles` (antes no aparecía).
   it("suma solo las compras que cuentan y deja el borrador aparte", () => {
     const i = ingresoDeEmbarque(
       EMB,
@@ -65,8 +66,8 @@ describe("R-1: por ingresar = Σ por_mes; sin borradores, históricas ni cancela
     expect(i.asignadas).toBe(15000);
     expect(i.borrador).toBe(2000);
     expect(i.por_mes).toEqual([
-      { mes: "2027-03", unidades: 10000, paquetes: [] },
-      { mes: "2027-04", unidades: 2400, paquetes: [] },
+      { mes: "2027-03", unidades: 10000, posibles: 2000, paquetes: [] },
+      { mes: "2027-04", unidades: 2400, posibles: 0, paquetes: [] },
     ]);
     expect(i.primer_mes).toBe("2027-03");
   });
@@ -88,12 +89,14 @@ describe("R-1: por ingresar = Σ por_mes; sin borradores, históricas ni cancela
     expect(i.huella).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it("solo borradores asignados: Sin pendientes con el borrador aparte", () => {
+  // 08o (decisión 560): cambia la expectativa de 08f. Antes «Sin pendientes»; ahora lo sin OC emitida se espera: «Ingreso pendiente».
+  it("solo borradores asignados: Ingreso pendiente (08o), con el firme en 0 y lo sin OC emitida en `borrador`", () => {
     const i = ingresoDeEmbarque(EMB, [asig({ pendiente: 2000, compra: { estado: "borrador" } })], CTX);
-    expect(i.estado).toBe("sin_pendientes");
+    expect(i.estado).toBe("ingreso_pendiente");
     expect(i.por_ingresar).toBe(0);
     expect(i.borrador).toBe(2000);
     expect(i.ocs).toEqual([]);
+    expect(i.primer_mes).toBe("2027-03");
   });
 
   it("OCs con pendiente, sin repetir y en orden; sin número de OC, el número de la compra; las que ya no tienen pendiente no salen", () => {
@@ -126,8 +129,8 @@ describe("R-2: el mes de ingreso es el de la asignación (mesDeDestino): un paqu
       CTX,
     );
     expect(i.por_mes).toEqual([
-      { mes: "2027-03", unidades: 10000, paquetes: [] },
-      { mes: "2027-04", unidades: 2500, paquetes: ["T0", "T2"] },
+      { mes: "2027-03", unidades: 10000, posibles: 0, paquetes: [] },
+      { mes: "2027-04", unidades: 2500, posibles: 0, paquetes: ["T0", "T2"] },
     ]);
     expect(i.primer_mes).toBe("2027-03");
   });
@@ -273,12 +276,14 @@ describe("R-5: una validación es vigente solo si coinciden revisión y huella; 
 // ─── Por marca ───
 
 describe("desglose por marca o agrupación: las cinco mayores y «Otras»", () => {
-  it("con cinco o menos, todas, de mayor a menor y por nombre al empatar; los borradores no suman", () => {
+  // 08o: el borrador ya no queda fuera: va en `posibles` de su marca y ordena por el total.
+  it("con cinco o menos, todas, de mayor a menor (firme + sin OC emitida) y por nombre al empatar; el borrador va en `posibles`", () => {
     const i = ingresoDeEmbarque(EMB, [asig({ marca: "BETA", pendiente: 300 }), asig({ marca: "ALFA", pendiente: 300 }), asig({ marca: "GAMMA", pendiente: 900 }), asig({ marca: "DELTA", pendiente: 5000, compra: { estado: "borrador" } })], CTX);
     expect(i.por_marca).toEqual([
-      { etiqueta: "GAMMA", unidades: 900 },
-      { etiqueta: "ALFA", unidades: 300 },
-      { etiqueta: "BETA", unidades: 300 },
+      { etiqueta: "DELTA", unidades: 0, posibles: 5000 },
+      { etiqueta: "GAMMA", unidades: 900, posibles: 0 },
+      { etiqueta: "ALFA", unidades: 300, posibles: 0 },
+      { etiqueta: "BETA", unidades: 300, posibles: 0 },
     ]);
   });
 
@@ -286,7 +291,7 @@ describe("desglose por marca o agrupación: las cinco mayores y «Otras»", () =
     const marcas = ["M1", "M2", "M3", "M4", "M5", "M6", "M7"];
     const i = ingresoDeEmbarque(EMB, marcas.map((m, k) => asig({ marca: m, pendiente: 1000 - k * 100 })), CTX);
     expect(i.por_marca).toHaveLength(MAX_MARCAS_TARJETA + 1);
-    expect(i.por_marca.at(-1)).toEqual({ etiqueta: OTRAS_MARCAS, unidades: 500 + 400 });
+    expect(i.por_marca.at(-1)).toEqual({ etiqueta: OTRAS_MARCAS, unidades: 500 + 400, posibles: 0 });
     expect(i.por_marca.reduce((s, m) => s + m.unidades, 0)).toBe(i.por_ingresar);
   });
 });
@@ -358,7 +363,7 @@ describe("R-11: «Sin embarque» = lo sin asignar de compras confirmadas, con la
 // ─── R-13 · orden ───
 
 describe("R-13: orden de las tarjetas", () => {
-  const t = (id: string, codigo: string, estado: EmbarqueTarjeta["estado"], periodo_llegada: string, por_ingresar: number, primer_mes: string | null) => ({ id, codigo, estado, periodo_llegada, ingreso: { por_ingresar, primer_mes } });
+  const t = (id: string, codigo: string, estado: EmbarqueTarjeta["estado"], periodo_llegada: string, por_ingresar: number, primer_mes: string | null) => ({ id, codigo, estado, periodo_llegada, ingreso: { por_ingresar, borrador: 0, primer_mes } });
 
   it("con pendiente por primer mes; luego sin pendiente por periodo_llegada; cancelados al final; desempate por código", () => {
     const lista = [
@@ -381,7 +386,7 @@ describe("R-13: orden de las tarjetas", () => {
 });
 
 describe("filtro `pendiente` de la lista", () => {
-  const e = (estado: EmbarqueTarjeta["estado"], por_ingresar: number) => ({ estado, ingreso: { por_ingresar, primer_mes: null } });
+  const e = (estado: EmbarqueTarjeta["estado"], por_ingresar: number) => ({ estado, ingreso: { por_ingresar, borrador: 0, primer_mes: null } });
   it("con: no cancelados con por ingresar; sin: no cancelados sin pendiente; todos: todo", () => {
     expect(pasaFiltroPendiente(e("en_transito", 5), "con")).toBe(true);
     expect(pasaFiltroPendiente(e("en_transito", 0), "con")).toBe(false);

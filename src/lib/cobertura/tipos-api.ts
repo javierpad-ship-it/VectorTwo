@@ -135,8 +135,10 @@ export type CodigoAvisoCobertura =
   | "corrida_desactualizada"
   /** Compras con OC de meses ≤ k': cerrar o reprogramar (08e, «Por cerrar»). */
   | "vencidas_firmes_al_primer_mes"
-  /** Compras sin OC con llegada esperada vencida: mover la fecha esperada (08h). */
+  /** Compras sin OC con llegada esperada vencida y SIN embarque: mover la fecha esperada (08h). */
   | "vencidas_posibles_al_primer_mes"
+  /** 08o (§5.4): compras sin OC emitida vencidas asignadas a un embarque: reprogramarlas en «Por cerrar» (enlace `ENLACE_POR_CERRAR`). */
+  | "vencidas_posibles_en_embarques"
   /** §0.3 y §5.9 (solo si Javier confirma la pregunta 10). */
   | "infantil_sin_subgenero"
   | "llegadas_sin_lamina"

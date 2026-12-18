@@ -269,6 +269,17 @@ describe("servicio-stock · caso D de §6.1 de punta a punta", () => {
     expect((r.data!.candidatasPorGml.get(G2) ?? []).map((x) => x.estado_compra)).toEqual(["confirmada"]);
   });
 
+  it("08o: cada candidata lleva `en_embarque` (lo asignado a embarques no cancelados, tope el pendiente); sin asignar, 0", async () => {
+    const r = await leerContextoStock(baseCompras(), ENTRADA);
+    const g1 = (r.data!.candidatasPorGml.get(G1) ?? []).map((x) => [x.compra_numero, x.pendiente, x.en_embarque]);
+    expect(g1).toEqual([
+      ["C-0101", 100, 100],
+      ["C-0102", 200, 200],
+      ["C-0103", 300, 0],
+      ["C-0104", 100, 0],
+    ]);
+  });
+
   it("stockDeLamina: 330 / 300 / 400 / 22,1; con stock 30 sale 0 (no −90); nota «40 u de 1 lote sin reparto»", async () => {
     const r = await leerContextoStock(baseCompras(), ENTRADA);
     const base = { anio: 2026, gmlIds: [G1], agrupaciones: [VALOR], unidadesSiguiente: new Map([[VALOR, 560]]), puenteSinVenta: [], hayProyeccion: true };

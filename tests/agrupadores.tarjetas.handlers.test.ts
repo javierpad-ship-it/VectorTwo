@@ -171,10 +171,13 @@ describe("GET /api/compras/embarques (08f §4.1): ingreso, validación, k' y «S
     expect(d.embarques.find((x) => x.id === E.e261201)?.ingreso.estado).toBe("ingreso_pendiente");
   });
 
-  it("los borradores no cuentan: van en `borrador` (R-1)", async () => {
+  // 08o (decisión 560; cambia la expectativa de 08f): el borrador sigue fuera del firme, pero se espera: ya no es «Sin pendientes».
+  it("los borradores no cuentan en el firme: van en `borrador`, `posibles` y `compras_sin_oc` (R-1; 08o R-2)", async () => {
     fila("compras", COMPRA_AGR.c101)!.estado = "borrador";
     const e = (await lista()).embarques.find((x) => x.id === E.e261101);
-    expect(e?.ingreso).toMatchObject({ por_ingresar: 0, borrador: 300, estado: "sin_pendientes", ocs: [] });
+    expect(e?.ingreso).toMatchObject({ por_ingresar: 0, borrador: 300, ocs: [], compras_sin_oc: [{ numero: "C-000101", numero_oc: null, etapa: "negociacion" }] });
+    expect(e?.ingreso.estado).not.toBe("sin_pendientes");
+    expect(e?.ingreso.por_mes.reduce((s, m) => s + m.posibles, 0)).toBe(300);
   });
 
   it("«Sin embarque» (R-11): lo sin asignar de compras confirmadas = la suma de «Sin agrupador» de esas compras; sin borradores", async () => {
@@ -420,5 +423,32 @@ describe("DELETE /api/compras/embarques/[id]/validacion?validacion=<uuid> (08f �
     entrarComo("c2");
     expect((await quitar(E.e261101, `?validacion=${id}`)).status).toBe(403);
     expect(llamadasRpc("embarque_quitar_validacion")).toHaveLength(0);
+  });
+});
+
+// ─── 08o: un embarque solo con una compra sin OC emitida (R-2 y R-11 por la API) ───
+
+describe("08o: GET /api/compras/embarques y validar con una compra sin OC emitida (C-000101 en aprobación JPA, OC 4530)", () => {
+  const sinOc = () => {
+    const c = fila("compras", COMPRA_AGR.c101)!;
+    c.estado = "borrador";
+    c.etapa = "aprobacion_jpa";
+    c.numero_oc = "4530";
+  };
+
+  it("R-2: entra en «Con pendiente», trae compras_sin_oc y la búsqueda q=4530 (o C-000101) lo encuentra", async () => {
+    sinOc();
+    const con = await lista("?pendiente=con");
+    const e = con.embarques.find((x) => x.id === E.e261101);
+    expect(e?.ingreso).toMatchObject({ por_ingresar: 0, borrador: 300, ocs: [], compras_sin_oc: [{ numero: "C-000101", numero_oc: "4530", etapa: "aprobacion_jpa" }] });
+    expect((await lista("?pendiente=sin")).embarques.some((x) => x.id === E.e261101)).toBe(false);
+    expect((await lista("?q=4530")).embarques.map((x) => x.id)).toContain(E.e261101);
+    expect((await lista("?q=C-000101")).embarques.map((x) => x.id)).toContain(E.e261101);
+  });
+
+  it("R-11: validar un embarque solo sin OC emitida manda unidades 0 y resumen vacío (se valida solo lo firme)", async () => {
+    sinOc();
+    expect((await validarComoSeVe(E.e261101)).status).toBe(200);
+    expect(llamadasRpc("embarque_validar").at(-1)?.args).toMatchObject({ p_unidades: 0, p_resumen: [] });
   });
 });

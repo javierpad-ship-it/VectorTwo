@@ -22,6 +22,11 @@ export const ESTADOS_COMPRA = ["borrador", "confirmada", "recibida", "cancelada"
 export type EstadoCompra = (typeof ESTADOS_COMPRA)[number];
 /** Solo las compras en estos estados cuentan en el flujo (un borrador y una cancelada sin recepciones aportan 0). */
 export const ESTADOS_QUE_CUENTAN: readonly EstadoCompra[] = ["confirmada", "recibida"];
+/**
+ * 08o: estados de las compras SIN OC EMITIDA (las cuatro etapas previas a la OC): el Flujo las suma como posibles. Es el mismo valor que
+ * `ESTADOS_COMPRA_POSIBLES` de `src/lib/flujo/tipos.ts` (una prueba lo fija), definido aquí porque `src/lib/compras/**` no importa el flujo.
+ */
+export const ESTADOS_SIN_OC_EMITIDA: readonly EstadoCompra[] = ["borrador"];
 
 /**
  * Etapas comerciales de una compra (ficha 08h §2.1, decisiones 283 y 284; columna `compras.etapa` de la `0054`, validada por zod, sin `check`).

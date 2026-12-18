@@ -20,6 +20,9 @@ import { pendientesPorEntrega } from "@/lib/compras/pendientes";
 import { mesCerradoEnRecepciones, validarQuitarRecepcion } from "@/lib/compras/recepciones";
 import { cerrarLlegadasSchema, deshacerCierreSchema, reprogramarLlegadaSchema } from "@/lib/compras/agrupadores/llegadas-esquemas";
 import { ID, K_PRIMA_EJEMPLO, ctxEjemplo, entradaDe, recepcionDeCierre } from "./llegadas.soporte";
+import { bloqueoDeCierre, textoSinOcVencido, type EntradaLlegadas } from "@/lib/compras/agrupadores/llegadas";
+import { periodoLlegada } from "@/lib/compras/agrupadores/movimiento";
+import { etapaDeCompra } from "@/lib/compras/etapas";
 
 /** Ficha 08e: reglas puras de «Por cerrar» (R-1 a R-20 en lo que no necesita base). Datos del ejemplo de §2 (`tests/llegadas.soporte.ts`). */
 
@@ -38,11 +41,11 @@ describe("R-1 y R-2: vencido respecto de k', por grupos, coherente con la insign
   it("con k' = nov: 261101 (300), 261102 (250, estimado) y C-000052 (300, sus dos líneas juntas); T2 no; la alerta cuenta 3 llegadas y 850 u", () => {
     const ll = llegadasVencidas(entradaDe(ctxEjemplo()));
     expect(ll.periodo_actual).toBe("2026-12");
-    expect(ll.totales).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850 });
+    expect(ll.totales).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 });
     const e1 = embarqueDe(ll.grupos, ID.e261101);
     expect(e1).toMatchObject({ vencido: 300, meses: ["2026-11"], estimado: false, borradores_excluidos: 0 });
     expect(e1?.partes.map((p) => [p.paquete?.codigo ?? "Sin paquete", p.vencido])).toEqual([["Sin paquete", 200], ["T1", 100]]);
-    expect(e1?.no_vencido).toEqual([{ mes: "2027-01", unidades: 200, paquetes: ["T2"] }]);
+    expect(e1?.no_vencido).toEqual([{ mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] }]);
     expect(embarqueDe(ll.grupos, ID.e261102)).toMatchObject({ vencido: 250, meses: ["2026-10"], estimado: true });
     const c = compraDe(ll.grupos, ID.c52);
     expect(c).toMatchObject({ vencido: 300, meses: ["2026-10", "2026-11"], lineas: 2, rotulo: "Compra C-000052 · OC 4512" });
@@ -54,7 +57,7 @@ describe("R-1 y R-2: vencido respecto de k', por grupos, coherente con la insign
 
   it("con noviembre sin publicar (k' = oct): solo 261102 y la entrega de oct de C-000052", () => {
     const ll = llegadasVencidas(entradaDe(ctxEjemplo(), "2026-10"));
-    expect(ll.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 450 });
+    expect(ll.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 450, unidades_posibles: 0 });
     expect(embarqueDe(ll.grupos, ID.e261101)).toBeUndefined();
     expect(compraDe(ll.grupos, ID.c52)).toMatchObject({ vencido: 200, meses: ["2026-10"] });
   });
@@ -84,7 +87,8 @@ describe("R-1 y R-2: vencido respecto de k', por grupos, coherente con la insign
 
   it("R-20: un borrador asignado no cuenta en el vencido; se informa como borradores_excluidos", () => {
     const g = embarqueDe(llegadasVencidas(entradaDe(conBorrador(ctxEjemplo()))).grupos, ID.e261102);
-    expect(g).toMatchObject({ vencido: 250, borradores_excluidos: 1, borradores_del_embarque: [{ id: BORRADOR.compra, numero: "C-000099" }] });
+    // 08o: `vencido` sigue siendo firme; lo del borrador va en `vencido_posibles`.
+    expect(g).toMatchObject({ vencido: 250, vencido_posibles: 50, borradores_excluidos: 1, borradores_del_embarque: [{ id: BORRADOR.compra, numero: "C-000099" }] });
     expect(g?.compras_del_embarque.map((c) => c.id).sort()).toEqual([ID.c40, BORRADOR.compra].sort());
   });
 
@@ -124,7 +128,12 @@ function conBorrador(ctx: ContextoMovimiento, embarqueId: string = ID.e261102, p
 describe("I2: un embarque con asignaciones de compras en borrador no pasa a «Recibido» al cerrarlo", () => {
   it("261102 sin el borrador pasa a recibido; con él (vencido o de un mes futuro) queda en su estado y la vista previa lo dice", () => {
     expect(ok(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, entradaDe(ctxEjemplo()))).grupos[0]).toMatchObject({ estado_embarque_despues: "recibido", aviso_estado: null });
-    for (const periodo of ["2026-10", "2027-02"]) {
+    // 08o (decisión 563): con el borrador VENCIDO el embarque ya no se cierra (`sin_oc_vencido`); sigue sin poder pasar a recibido.
+    const vencido = entradaDe(conBorrador(ctxEjemplo(), ID.e261102, "2026-10"));
+    const gv = embarqueDe(llegadasVencidas(vencido).grupos, ID.e261102) as LlegadaEmbarque;
+    expect(estadoTrasCerrar(gv, gv.recepciones)).toBeNull();
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261102, revision: 1 }] }, vencido)).toMatchObject({ ok: false, motivo: "sin_oc_vencido" });
+    for (const periodo of ["2027-02"]) {
       const entrada = entradaDe(conBorrador(ctxEjemplo(), ID.e261102, periodo));
       const g = embarqueDe(llegadasVencidas(entrada).grupos, ID.e261102) as LlegadaEmbarque;
       expect(estadoTrasCerrar(g, g.recepciones), periodo).toBeNull();
@@ -154,11 +163,16 @@ describe("I2: un embarque con asignaciones de compras en borrador no pasa a «Re
     const vacio = { ...ctx.embarques[1], id: "e2000000-0000-4000-8000-000000000009", codigo: "260301", fecha_llegada_estimada: "2026-03-10", periodo_llegada: "2026-03", estado: "planificado" as const };
     const base = { ...ctx, embarques: [...ctx.embarques, vacio] };
     expect(llegadasVencidas(entradaDe(base)).vacios.map((v) => v.embarque.codigo)).toEqual(["260301"]);
-    const entrada = entradaDe(conBorrador(base, vacio.id, "2026-03"));
+    // 08o: con la entrega del borrador en un mes futuro no vence; el embarque no es «vacío» y no tiene nada vencido.
+    const entrada = entradaDe(conBorrador(base, vacio.id, "2027-02"));
     expect(llegadasVencidas(entrada).vacios).toEqual([]);
     const r = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: vacio.id, revision: 1 }] }, entrada);
     expect(r).toMatchObject({ ok: false, motivo: "sin_vencido" });
     expect(!r.ok && r.detalle).toContain("tiene la compra borrador C-000099");
+    // 08o (decisión 563; cambia la expectativa de 08e): con el borrador vencido (mar-2026) el embarque entra en «Por cerrar» y no se cierra.
+    const vencido = entradaDe(conBorrador(base, vacio.id, "2026-03"));
+    expect(llegadasVencidas(vencido).vacios).toEqual([]);
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: vacio.id, revision: 1 }] }, vencido)).toMatchObject({ ok: false, motivo: "sin_oc_vencido" });
   });
 });
 
@@ -172,7 +186,7 @@ describe("B1: compra con fecha posterior al mes en que llegó (carga inicial)", 
 
   it("sigue en «Por cerrar» (vencida) pero marcada: el embarque, su paquete y la compra suelta traen el bloqueo", () => {
     const ll = llegadasVencidas(entradaDe(ctxB1()));
-    expect(ll.totales).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850 });
+    expect(ll.totales).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 });
     const e1 = embarqueDe(ll.grupos, ID.e261101);
     expect(e1?.bloqueos).toEqual([{ compra_id: ID.c31, numero: "C-000082", fecha_compra: "2026-12-01", mes_llegada: "2026-11" }]);
     expect(e1?.partes.map((p) => p.bloqueos.length)).toEqual([1, 1]);
@@ -494,5 +508,180 @@ describe("esquemas de 08e (§4.1)", () => {
     expect(reprogramarLlegadaSchema.safeParse({ tipo: "embarque", embarque_id: uuid, revision: 1, fecha_ingreso_stock: "2026-12-05", ...base }).success).toBe(true);
     expect(reprogramarLlegadaSchema.safeParse({ tipo: "paquete", paquete_id: uuid, revision_embarque: 1, fecha_ingreso_stock: "2026-12-05", ...base, huella_plan: "a".repeat(64) }).success).toBe(true);
     expect(reprogramarLlegadaSchema.safeParse({ tipo: "embarque", embarque_id: uuid, revision: 1, periodo: "2027-02", ...base }).success).toBe(false);
+  });
+});
+
+// ─── 08o: lo sin OC emitida vence, entra en «Por cerrar» y se reprograma, pero no se cierra (R-5 a R-8) ───
+
+/**
+ * Ficha 08o §6: `k' = nov-2026`. 261101 (en tránsito, Ingreso CD 20-nov): C-000031 · OC 4512 (300 u en nov: 200 directas y 100 en T1; 200 en
+ * ene en T2) y C-000140 en negociación (100 u en nov, directas). 270901 (planificado): C-000141 · OC 4530 en aprobación JPA, 7,000 u. Sin
+ * 261102 ni C-000052 del ejemplo de 08e.
+ */
+const S = {
+  e270901: "e1000000-0000-4000-8000-000000000901",
+  t9: "f1000000-0000-4000-8000-000000000009",
+  c140: "c1000000-0000-4000-8000-000000000140",
+  c141: "c1000000-0000-4000-8000-000000000141",
+  l140: "d1000000-0000-4000-8000-000000000140",
+  l141: "d1000000-0000-4000-8000-000000000141",
+  x140: "aa000000-0000-4000-8000-000000000140",
+  x141: "aa000000-0000-4000-8000-000000000141",
+  a140: "ab000000-0000-4000-8000-000000000140",
+  a141: "ab000000-0000-4000-8000-000000000141",
+};
+
+function ctxSinOc(op: { cd270901?: string; ingreso270901?: string | null; periodo141?: string; enT9?: boolean; fechaC31?: string } = {}): ContextoMovimiento {
+  const ctx = ctxEjemplo();
+  const e1 = ctx.embarques.find((e) => e.id === ID.e261101)!;
+  const cd = op.cd270901 ?? "2026-11-10";
+  const ingreso = op.ingreso270901 ?? null;
+  const e2 = { ...e1, id: S.e270901, codigo: "270901", nombre: "Embarque 270901", estado: "planificado" as const, fecha_llegada_estimada: cd, fecha_ingreso_estimada: ingreso, periodo_llegada: periodoLlegada(null, ingreso, cd) };
+  const c31 = { ...ctx.compras.find((c) => c.id === ID.c31)!, numero_oc: "4512", ...(op.fechaC31 ? { fecha_compra: op.fechaC31 } : {}) };
+  const c140 = { ...c31, id: S.c140, numero: "C-000140", numero_oc: null, estado: "borrador" as const, etapa: "negociacion", fecha_compra: "2026-09-01" };
+  const c141 = { ...c31, id: S.c141, numero: "C-000141", numero_oc: "4530", estado: "borrador" as const, etapa: "aprobacion_jpa", fecha_compra: "2026-09-01" };
+  const l31 = ctx.lineas.find((l) => l.id === ID.l31)!;
+  const t9 = { id: S.t9, embarque_id: S.e270901, codigo: "T9", nombre: "Paquete T9", responsable_id: null, estado: "abierto" as const, nota: null, fecha_ingreso_estimada: "2026-11-25", periodo_ingreso: "2026-11" };
+  const periodo141 = op.periodo141 ?? "2026-11";
+  return {
+    ...ctx,
+    embarques: [e1, e2],
+    paquetes: [...ctx.paquetes, ...(op.enT9 ? [t9] : [])],
+    compras: [c31, c140, c141],
+    lineas: [l31, { ...l31, id: S.l140, compra_id: S.c140, unidades: 100 }, { ...l31, id: S.l141, compra_id: S.c141, unidades: 7000 }],
+    entregas: [
+      ...ctx.entregas.filter((x) => x.linea_id === ID.l31),
+      { id: S.x140, linea_id: S.l140, periodo: "2026-11", unidades: 100, origen: "manual" },
+      { id: S.x141, linea_id: S.l141, periodo: periodo141, unidades: 7000, origen: "manual" },
+    ],
+    asignaciones: [
+      ...ctx.asignaciones.filter((a) => a.embarque_id === ID.e261101),
+      { id: S.a140, entrega_id: S.x140, embarque_id: ID.e261101, paquete_id: null, unidades: 100 },
+      { id: S.a141, entrega_id: S.x141, embarque_id: S.e270901, paquete_id: op.enT9 ? S.t9 : null, unidades: 7000 },
+    ],
+    recepciones: [],
+  };
+}
+
+/** La entrada de «Por cerrar» con la etapa de cada compra (como `compraLlegada` del servicio). */
+function entradaSinOc(ctx: ContextoMovimiento): EntradaLlegadas {
+  const e = entradaDe(ctx);
+  const etapa = new Map(ctx.compras.map((c) => [c.id, etapaDeCompra(c)]));
+  return { ...e, compras: e.compras.map((c) => ({ ...c, etapa: etapa.get(c.id) })) };
+}
+
+const TEXTO_141 = "La compra C-000141 está por aprobar: si llegó, completa la aprobación, emite la OC y vuelve a cerrar; si no llegó, reprográmala.";
+const TEXTO_140 = "La compra C-000140 está en negociación: no puede haber llegado. Reprográmala.";
+const TEXTO_PARTIR = "Para mover solo esa compra, usa Partir ingreso… en el detalle del embarque; después cierra el resto.";
+
+describe("08o · R-5: «Por cerrar» y la alerta con lo sin OC emitida", () => {
+  it("con los dos vencidos: 2 grupos; firme y sin OC emitida separados; totales con unidades_posibles; Ingreso vencido ⇔ en la lista", () => {
+    const entrada = entradaSinOc(ctxSinOc());
+    const ll = llegadasVencidas(entrada);
+    expect(ll.totales).toEqual({ llegadas: 2, embarques: 2, compras: 0, unidades: 300, unidades_posibles: 7100 });
+    expect(embarqueDe(ll.grupos, ID.e261101)).toMatchObject({ vencido: 300, vencido_posibles: 100, borradores_excluidos: 1 });
+    const g2 = embarqueDe(ll.grupos, S.e270901);
+    expect(g2).toMatchObject({ vencido: 0, vencido_posibles: 7000, meses: ["2026-11"], desalineadas: 0, recepciones: [] });
+    expect(g2?.compras).toEqual([{ id: S.c141, numero: "C-000141", numero_oc: "4530", proveedor: "Proveedor Norte", unidades: 7000, sin_oc: true, etapa: "aprobacion_jpa" }]);
+    expect(embarqueDe(ll.grupos, ID.e261101)?.compras.map((c) => [c.numero, c.sin_oc, c.etapa])).toEqual([
+      ["C-000031", false, "oc_emitida"],
+      ["C-000140", true, "negociacion"],
+    ]);
+    for (const x of entrada.embarques) {
+      const i = ingresoDeEmbarque({ estado: x.embarque.estado, periodo_llegada: x.embarque.mes, fecha_llegada_estimada: x.embarque.fecha_llegada_estimada }, x.asignaciones, { k_prima: K_PRIMA_EJEMPLO, hoy: "2026-12-18" });
+      expect(i.estado === "ingreso_vencido", x.embarque.codigo).toBe(embarqueDe(ll.grupos, x.embarque.id) !== undefined);
+    }
+  });
+
+  it("lo no vencido del mismo embarque separa firme y sin OC emitida; un embarque solo sin OC emitida de un mes futuro no entra", () => {
+    const ll = llegadasVencidas(entradaSinOc(ctxSinOc({ cd270901: "2027-01-05", periodo141: "2027-01" })));
+    expect(embarqueDe(ll.grupos, S.e270901)).toBeUndefined();
+    expect(ll.totales).toEqual({ llegadas: 1, embarques: 1, compras: 0, unidades: 300, unidades_posibles: 100 });
+    expect(embarqueDe(ll.grupos, ID.e261101)?.no_vencido).toEqual([{ mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] }]);
+  });
+});
+
+describe("08o · R-6: lo sin OC emitida no se cierra", () => {
+  it("270901 → sin_oc_vencido con el texto de aprobación, ANTES de la guarda de desalineado (nunca «está desalineado»)", () => {
+    const entrada = entradaSinOc(ctxSinOc());
+    const g = embarqueDe(llegadasVencidas(entrada).grupos, S.e270901)!;
+    expect([g.desalineadas, g.recepciones]).toEqual([0, []]);
+    const r = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: S.e270901, revision: 1 }] }, entrada);
+    expect(r).toEqual({ ok: false, motivo: "sin_oc_vencido", detalle: TEXTO_141 });
+  });
+
+  it("261101 (mixto) → sin_oc_vencido con el texto de negociación más el de Partir ingreso; el paquete T1 (solo C-000031) sí se cierra", () => {
+    const entrada = entradaSinOc(ctxSinOc());
+    expect(planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entrada)).toEqual({ ok: false, motivo: "sin_oc_vencido", detalle: `${TEXTO_140} ${TEXTO_PARTIR}` });
+    const t1 = ok(planCerrar({ grupos: [{ tipo: "paquete", paquete_id: ID.t1, revision_embarque: 1 }] }, entrada));
+    expect(t1.plan.compras.flatMap((c) => (c.recepciones.length > 0 ? [c.id] : []))).toEqual([ID.c31]);
+    expect(t1.unidades).toBe(100);
+  });
+
+  it("con C-000031 fechada después de nov: motivo sin_oc_vencido y el texto con las dos frases (primero la de sin OC emitida); compras, todas", () => {
+    const entrada = entradaSinOc(ctxSinOc({ fechaC31: "2026-12-01" }));
+    const g = embarqueDe(llegadasVencidas(entrada).grupos, ID.e261101)!;
+    const r = planCerrar({ grupos: [{ tipo: "embarque", embarque_id: ID.e261101, revision: 1 }] }, entrada);
+    const fecha = textoFechaCompraPosterior(g.bloqueos);
+    expect(fecha).not.toBeNull();
+    expect(r).toEqual({ ok: false, motivo: "sin_oc_vencido", detalle: `${TEXTO_140} ${TEXTO_PARTIR} ${fecha}` });
+    const b = bloqueoDeCierre(g.sin_oc, g.bloqueos, g.vencido > 0);
+    expect(b?.motivo).toBe("sin_oc_vencido");
+    expect(b?.compras.map((c) => c.numero)).toEqual(["C-000031", "C-000140"]);
+    // Sin lo sin OC emitida, el bloqueo es el de la fecha de compra, como en 08e.
+    expect(bloqueoDeCierre([], g.bloqueos, true)).toMatchObject({ motivo: "fecha_compra_posterior", texto: fecha });
+    expect(bloqueoDeCierre([], [], true)).toBeNull();
+  });
+
+  it("I-E1: ningún plan ni parte lleva una recepción de un borrador", () => {
+    const ll = llegadasVencidas(entradaSinOc(ctxSinOc()));
+    const borradores = new Set([S.c140, S.c141]);
+    for (const g of ll.grupos) {
+      if (g.tipo !== "embarque") continue;
+      expect(g.recepciones.some((r) => borradores.has(r.compra_id))).toBe(false);
+      for (const p of g.partes) expect(p.recepciones.some((r) => borradores.has(r.compra_id))).toBe(false);
+    }
+  });
+
+  it("textos por etapa: propuesta como negociación; varias compras en plural en Partir ingreso", () => {
+    const b = (numero: string, etapa: "propuesta" | "aprobacion_sa") => ({ compra_id: numero, numero, etapa, fecha_compra: "2026-09-01", mes_llegada: "2026-11" });
+    expect(textoSinOcVencido([b("C-000201", "propuesta")], false)).toBe("La compra C-000201 está en propuesta: no puede haber llegado. Reprográmala.");
+    expect(textoSinOcVencido([b("C-000203", "aprobacion_sa"), b("C-000202", "propuesta")], true)).toBe(
+      "La compra C-000202 está en propuesta: no puede haber llegado. Reprográmala. La compra C-000203 está por aprobar: si llegó, completa la aprobación, emite la OC y vuelve a cerrar; si no llegó, reprográmala. Para mover solo esas compras, usa Partir ingreso… en el detalle del embarque; después cierra el resto.",
+    );
+    expect(textoSinOcVencido([], true)).toBeNull();
+  });
+});
+
+describe("08o · R-7: lo sin OC emitida no pasa a Recibido", () => {
+  it("cerrado todo lo firme de 261101 (con un borrador asignado), estadoTrasCerrar da null; un embarque con borrador nunca está en vacíos", () => {
+    const ctx = ctxSinOc();
+    const sinT2 = { ...ctx, asignaciones: ctx.asignaciones.filter((a) => a.id !== ID.aT2) };
+    const ll = llegadasVencidas(entradaSinOc(sinT2));
+    const g = embarqueDe(ll.grupos, ID.e261101)!;
+    expect(g.recepciones.reduce((s, r) => s + r.unidades, 0)).toBe(300);
+    expect(estadoTrasCerrar(g, g.recepciones)).toBeNull();
+    expect(ll.vacios.map((v) => v.embarque.id)).not.toContain(ID.e261101);
+    expect(ll.vacios.map((v) => v.embarque.id)).not.toContain(S.e270901);
+  });
+});
+
+describe("08o · R-8: reprogramar desde «Por cerrar»", () => {
+  it("cambioReprogramarEmbarque(270901, 05-ene-2027) → ok; con 20-nov sigue vencida por C-000141; mueve 7,000 u", () => {
+    const entrada = entradaSinOc(ctxSinOc());
+    const g = embarqueDe(llegadasVencidas(entrada).grupos, S.e270901)!;
+    expect(cambioReprogramarEmbarque(g, "2027-01-05")).toEqual({ ok: true, fecha_ingreso_stock: "2027-01-05", paquetes: [] });
+    const asignaciones = entrada.embarques.find((x) => x.embarque.id === S.e270901)!.asignaciones;
+    expect(sigueVencidaTras(g, asignaciones, { fecha_ingreso_stock: "2027-01-05", paquetes: [] }, K_PRIMA_EJEMPLO)).toBeNull();
+    expect(sigueVencidaTras(g, asignaciones, { fecha_ingreso_stock: "2026-11-20", paquetes: [] }, K_PRIMA_EJEMPLO)).toMatchObject({ motivo: "sigue_vencida" });
+    // Lo que responde reprogramar (`servicio.ts`): firme + sin OC emitida.
+    expect(g.vencido + g.vencido_posibles).toBe(7000);
+  });
+
+  it("un paquete con ingreso propio con solo lo sin OC emitida vencido no da sin_vencido: se reprograma el paquete", () => {
+    const g = embarqueDe(llegadasVencidas(entradaSinOc(ctxSinOc({ enT9: true }))).grupos, S.e270901)!;
+    expect(g.partes.map((p) => [p.paquete?.codigo, p.vencido, p.vencido_posibles])).toEqual([["T9", 0, 7000]]);
+    expect(cambioReprogramarEmbarque(g, "2027-01-05")).toEqual({ ok: true, paquetes: [{ id: S.t9, fecha_ingreso: "2027-01-05" }] });
+    expect(planCerrar({ grupos: [{ tipo: "paquete", paquete_id: S.t9, revision_embarque: 1 }] }, entradaSinOc(ctxSinOc({ enT9: true })))).toEqual({ ok: false, motivo: "sin_oc_vencido", detalle: TEXTO_141 });
   });
 });

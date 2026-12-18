@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { ESTADOS_QUE_CUENTAN, type EstadoCompra, type Mes } from "@/lib/compras/tipos";
+import { etapaDeCompra } from "@/lib/compras/etapas";
+import { ESTADOS_QUE_CUENTAN, ESTADOS_SIN_OC_EMITIDA, type EstadoCompra, type EtapaCompra, type Mes } from "@/lib/compras/tipos";
 import type { EstadoEmbarque, EstadoTarjetaEmbarque } from "./tipos";
-import type { IngresoEmbarqueApi, SinEmbarqueApi, ValidacionEmbarqueApi, VencidoSinEmbarqueApi } from "./tipos-api";
+import type { CompraSinOcApi, IngresoEmbarqueApi, SinEmbarqueApi, ValidacionEmbarqueApi, VencidoSinEmbarqueApi } from "./tipos-api";
 
 /**
  * Tarjetas de embarques (ficha 08f, §2, §4.1 y §6): lo que falta ingresar al stock por contenedor, en qué mes, su única insignia y si la
@@ -39,7 +40,8 @@ export type AsignacionTarjeta = {
   mes: Mes;
   /** El paquete de la asignación; `ingreso_propio` = el paquete tiene su propio ingreso al stock. */
   paquete: { id: string; codigo: string; ingreso_propio: boolean } | null;
-  compra: { id: string; estado: EstadoCompra; revision: number; numero: string; numero_oc: string | null };
+  /** `etapa` (08o): la etapa comercial (`etapaDeCompra`); ausente = se deriva del estado (borrador → negociación). */
+  compra: { id: string; estado: EstadoCompra; revision: number; numero: string; numero_oc: string | null; etapa?: EtapaCompra };
   marca: string;
   /**
    * 08e: mes (`periodo`) de la entrega de la asignación, el que lee el flujo. Coincide con `mes` salvo que la asignación esté desalineada;
@@ -63,13 +65,26 @@ export type ContextoTarjeta = {
   hoy: string;
 };
 
-// ─── Qué cuenta ───
+// ─── Qué cuenta (08o §3: tres predicados, uno por concepto; ningún otro archivo los copia) ───
 
 /**
- * La asignación es de una compra que cuenta para el flujo (`confirmada` o `recibida`) y no es histórica: su pendiente es «por ingresar».
- * Exportada para 08e (`llegadas.ts`): lo vencido sale de la MISMA regla que la insignia «Ingreso vencido».
+ * Lo FIRME: la asignación es de una compra que cuenta para «Por recibir» (`confirmada` o `recibida`) y no es histórica. Es lo que se valida,
+ * lo que se cierra (recepciones de cierre, `desalineadas`) y lo que decide si el embarque pasa a recibido. Exportada para 08e (`llegadas.ts`).
  */
 export const cuenta = (a: Pick<AsignacionTarjeta, "historica" | "compra">) => !a.historica && ESTADOS_QUE_CUENTAN.includes(a.compra.estado);
+/**
+ * 08o: lo SIN OC EMITIDA: compra en borrador (`ESTADOS_SIN_OC_EMITIDA` = `ESTADOS_COMPRA_POSIBLES` del Flujo; cualquier etapa previa a la OC), no
+ * histórica. El Flujo la suma como posible en el mes de su entrega. Va en `borrador`, `posibles` y `compras_sin_oc`; nunca se cierra.
+ */
+export const esPosible = (a: Pick<AsignacionTarjeta, "historica" | "compra">) => !a.historica && ESTADOS_SIN_OC_EMITIDA.includes(a.compra.estado);
+/**
+ * 08o (decisión 560): lo que el Flujo ESPERA que llegue = firme + sin OC emitida. Decide la insignia, «Con pendiente», el orden, `primer_mes`,
+ * «Ingreso vencido», «Por cerrar» y reprogramar.
+ */
+export const seEspera = (a: Pick<AsignacionTarjeta, "historica" | "compra">) => cuenta(a) || esPosible(a);
+/** La etapa de la compra de una asignación (la que trae o, si no, la derivada del estado). */
+export const etapaDe = (c: AsignacionTarjeta["compra"]): EtapaCompra => c.etapa ?? etapaDeCompra({ estado: c.estado });
+
 /**
  * El mes en que la asignación «vence»: el de su ENTREGA (`periodo_entrega`), que es el que lee el flujo y el único en que `cerrar_llegadas`
  * la acepta (exige entrega `≤ k'`); sin entrega conocida, su mes de ingreso (`mes`). Ficha 08e §2: si una asignación está desalineada,
@@ -79,34 +94,35 @@ export const cuenta = (a: Pick<AsignacionTarjeta, "historica" | "compra">) => !a
 export const mesDeVencimiento = (a: Pick<AsignacionTarjeta, "mes" | "periodo_entrega">): Mes => a.periodo_entrega ?? a.mes;
 
 /**
- * UNA SOLA REGLA de «Ingreso vencido» (08f) y de «Por cerrar» (08e, `llegadas.ts`): la asignación cuenta, tiene pendiente y su mes de
- * vencimiento (`mesDeVencimiento`) es `≤ k'`. Con `k' = null`, nunca.
+ * UNA SOLA REGLA de «Ingreso vencido» (08f) y de «Por cerrar» (08e, `llegadas.ts`): la asignación se espera (`seEspera`: firme o sin OC
+ * emitida, 08o decisión 562), tiene pendiente y su mes de vencimiento (`mesDeVencimiento`) es `≤ k'`. Con `k' = null`, nunca.
  */
-export const esVencidaEn = (a: AsignacionTarjeta, k: Mes | null): boolean => k !== null && cuenta(a) && a.pendiente > 0 && mesDeVencimiento(a) <= k;
+export const esVencidaEn = (a: AsignacionTarjeta, k: Mes | null): boolean => k !== null && seEspera(a) && a.pendiente > 0 && mesDeVencimiento(a) <= k;
 
-/** Pendiente de una compra en borrador: se muestra aparte y no suma. */
-const esBorrador = (a: AsignacionTarjeta) => !a.historica && a.compra.estado === "borrador";
-
-// ─── Huella de contenido (§2, R-4) ───
+// ─── Huella de contenido (§2, R-4; 08o §3) ───
 
 /**
  * md5 estable del contenido del embarque que decide lo que falta ingresar: `periodo_llegada`, `estado` y, por cada asignación ordenada por id,
- * `id`, `unidades`, `pendiente`, mes de ingreso, `paquete_id`, estado y revisión de la compra. No depende del orden de entrada y no cambia
- * por nombre, nota, responsable ni fechas que no muevan el mes. Cubre lo que la `revision` del embarque no ve (editar una compra,
- * registrar recepciones, recargar «Por recibir»).
+ * `id`, `unidades`, `pendiente`, mes de ingreso, `paquete_id`, estado de la compra y, SOLO si la compra no está en borrador, su revisión
+ * (08o, decisión 564: pasar el borrador de etapa o editarle la cabecera no desactualiza la validación de lo firme; confirmarlo o cambiarle
+ * unidades o mes sí). Un embarque sin borradores tiene la misma huella que antes de 08o. No depende del orden de entrada y no cambia por
+ * nombre, nota, responsable ni fechas que no muevan el mes.
  */
 export function huellaContenido(embarque: Pick<EmbarqueTarjeta, "estado" | "periodo_llegada">, asignaciones: readonly AsignacionTarjeta[]): string {
   const filas = [...asignaciones]
     .sort((a, b) => comparar(a.id, b.id))
-    .map((a) => [a.id, a.unidades, a.pendiente, a.mes, a.paquete?.id ?? "", a.compra.estado, a.compra.revision].join("|"));
+    .map((a) => {
+      const base = [a.id, a.unidades, a.pendiente, a.mes, a.paquete?.id ?? "", a.compra.estado];
+      return (ESTADOS_SIN_OC_EMITIDA.includes(a.compra.estado) ? base : [...base, a.compra.revision]).join("|");
+    });
   return md5([`embarque|${embarque.periodo_llegada}|${embarque.estado}`, ...filas].join("\n"));
 }
 
 // ─── Estado de la tarjeta (§2, R-3) ───
 
 /**
- * La única insignia, con precedencia Cancelado > Ingreso vencido > Retrasado > Ingreso pendiente > Sin pendientes. `por_mes` trae solo los
- * meses con por ingresar > 0. «Ingreso vencido»: `vencida` (08e) o, sin él, algún mes `≤ k'` (con `k' = null`, nunca). «Retrasado»:
+ * La única insignia, con precedencia Cancelado > Ingreso vencido > Retrasado > Ingreso pendiente > Sin pendientes. `porMes` trae lo que se
+ * espera por mes (08o: firme + sin OC emitida). «Ingreso vencido»: `vencida` (08e) o, sin él, algún mes `≤ k'` (con `k' = null`, nunca). «Retrasado»:
  * Ingreso CD `< hoy` y nada vencido (lo garantiza la precedencia).
  */
 export function estadoTarjeta(
@@ -128,53 +144,95 @@ export function estadoTarjeta(
   return "ingreso_pendiente";
 }
 
-// ─── El bloque `ingreso` (§4.1, R-1, R-2) ───
+// ─── El bloque `ingreso` (§4.1, R-1, R-2; 08o §4.1) ───
 
-/** «Por ingresar» por marca o agrupación: las cinco mayores (unidades desc, nombre) y el resto sumado en «Otras». */
+/** Lo que se espera por marca o agrupación (firme y sin OC emitida): las cinco mayores por el total (desc, nombre) y el resto en «Otras». */
 function porMarca(asignaciones: readonly AsignacionTarjeta[]): IngresoEmbarqueApi["por_marca"] {
-  const suma = new Map<string, number>();
-  for (const a of asignaciones) if (a.pendiente > 0) suma.set(a.marca, (suma.get(a.marca) ?? 0) + a.pendiente);
-  const ordenadas = [...suma].map(([etiqueta, unidades]) => ({ etiqueta, unidades })).sort((a, b) => b.unidades - a.unidades || comparar(a.etiqueta, b.etiqueta));
+  const suma = new Map<string, { unidades: number; posibles: number }>();
+  for (const a of asignaciones) {
+    if (!seEspera(a) || a.pendiente <= 0) continue;
+    const m = suma.get(a.marca) ?? { unidades: 0, posibles: 0 };
+    if (cuenta(a)) m.unidades += a.pendiente;
+    else m.posibles += a.pendiente;
+    suma.set(a.marca, m);
+  }
+  const total = (m: { unidades: number; posibles: number }) => m.unidades + m.posibles;
+  const ordenadas = [...suma].map(([etiqueta, m]) => ({ etiqueta, ...m })).sort((a, b) => total(b) - total(a) || comparar(a.etiqueta, b.etiqueta));
   if (ordenadas.length <= MAX_MARCAS_TARJETA) return ordenadas;
-  const resto = ordenadas.slice(MAX_MARCAS_TARJETA).reduce((s, m) => s + m.unidades, 0);
-  return [...ordenadas.slice(0, MAX_MARCAS_TARJETA), { etiqueta: OTRAS_MARCAS, unidades: resto }];
+  const resto = ordenadas.slice(MAX_MARCAS_TARJETA);
+  return [
+    ...ordenadas.slice(0, MAX_MARCAS_TARJETA),
+    { etiqueta: OTRAS_MARCAS, unidades: resto.reduce((s, m) => s + m.unidades, 0), posibles: resto.reduce((s, m) => s + m.posibles, 0) },
+  ];
 }
 
 /**
- * El bloque `ingreso` de un embarque: por ingresar (solo compras que cuentan, sin históricas), lo asignado de esas compras, el pendiente en
- * borrador aparte, el desglose por mes de ingreso (con los paquetes de ingreso propio de cada mes) y por marca, el primer mes, la insignia,
- * «en CD desde» (solo si está retrasado), las OCs con pendiente y la huella de contenido.
+ * El bloque `ingreso` de un embarque. FIRME (compras que cuentan, sin históricas): `por_ingresar`, `asignadas`, `ocs` y `por_mes[].unidades`.
+ * SIN OC EMITIDA (borradores, 08o): `borrador`, `por_mes[].posibles`, `por_marca[].posibles` y `compras_sin_oc`. Sobre los dos (decisión
+ * 560): los meses de `por_mes` (con los paquetes de ingreso propio de cada mes), `primer_mes`, la insignia y «en CD desde» (solo si está
+ * retrasado). Y la huella de contenido.
  */
 export function ingresoDeEmbarque(embarque: EmbarqueTarjeta, asignaciones: readonly AsignacionTarjeta[], ctx: ContextoTarjeta): IngresoEmbarqueApi {
-  const cuentan = asignaciones.filter(cuenta);
-  const meses = new Map<Mes, { unidades: number; paquetes: Set<string> }>();
+  const meses = new Map<Mes, { unidades: number; posibles: number; paquetes: Set<string> }>();
   const ocs = new Set<string>();
-  for (const a of cuentan) {
-    if (a.pendiente <= 0) continue;
-    const m = meses.get(a.mes) ?? { unidades: 0, paquetes: new Set<string>() };
-    m.unidades += a.pendiente;
+  const sinOc = new Map<string, CompraSinOcApi>();
+  for (const a of asignaciones) {
+    if (!seEspera(a) || a.pendiente <= 0) continue;
+    const m = meses.get(a.mes) ?? { unidades: 0, posibles: 0, paquetes: new Set<string>() };
+    if (cuenta(a)) {
+      m.unidades += a.pendiente;
+      ocs.add(a.compra.numero_oc ?? a.compra.numero);
+    } else {
+      m.posibles += a.pendiente;
+      sinOc.set(a.compra.id, { numero: a.compra.numero, numero_oc: a.compra.numero_oc, etapa: etapaDe(a.compra) });
+    }
     if (a.paquete?.ingreso_propio) m.paquetes.add(a.paquete.codigo);
     meses.set(a.mes, m);
-    ocs.add(a.compra.numero_oc ?? a.compra.numero);
   }
   const por_mes = [...meses]
     .sort(([a], [b]) => comparar(a, b))
-    .map(([mes, m]) => ({ mes, unidades: m.unidades, paquetes: [...m.paquetes].sort(comparar) }));
-  // 08e: misma regla que «Por cerrar» (`esVencidaEn`, manda la entrega): vence lo que el flujo espera en un mes `≤ k'`, sea cual sea el de ingreso.
-  const estado = estadoTarjeta(embarque, por_mes, ctx, cuentan.some((a) => esVencidaEn(a, ctx.k_prima)));
+    .map(([mes, m]) => ({ mes, unidades: m.unidades, posibles: m.posibles, paquetes: [...m.paquetes].sort(comparar) }));
+  // 08e: misma regla que «Por cerrar» (`esVencidaEn`, manda la entrega): vence lo que el flujo espera en un mes `≤ k'`, sea cual sea el de
+  // ingreso. 08o: la insignia mira firme + sin OC emitida.
+  const estado = estadoTarjeta(
+    embarque,
+    por_mes.map((m) => ({ mes: m.mes, unidades: m.unidades + m.posibles })),
+    ctx,
+    asignaciones.some((a) => esVencidaEn(a, ctx.k_prima)),
+  );
   return {
     por_ingresar: por_mes.reduce((s, m) => s + m.unidades, 0),
-    asignadas: cuentan.reduce((s, a) => s + a.unidades, 0),
-    borrador: asignaciones.filter(esBorrador).reduce((s, a) => s + a.pendiente, 0),
+    asignadas: asignaciones.filter(cuenta).reduce((s, a) => s + a.unidades, 0),
+    borrador: por_mes.reduce((s, m) => s + m.posibles, 0),
     por_mes,
-    por_marca: porMarca(cuentan),
+    por_marca: porMarca(asignaciones),
     primer_mes: por_mes[0]?.mes ?? null,
     estado,
     en_cd_desde: estado === "retrasado" ? embarque.fecha_llegada_estimada : null,
     ocs: [...ocs].sort(comparar),
+    compras_sin_oc: [...sinOc.values()].sort((a, b) => comparar(a.numero, b.numero)),
     huella: huellaContenido(embarque, asignaciones),
   };
 }
+
+/**
+ * 08o (decisión 564, R-11): el `resumen` que se guarda al validar: solo lo firme, por mes, sin los meses que solo traen lo sin OC emitida.
+ */
+export const resumenAValidar = (ingreso: Pick<IngresoEmbarqueApi, "por_mes">): { mes: Mes; unidades: number }[] =>
+  ingreso.por_mes.filter((m) => m.unidades > 0).map((m) => ({ mes: m.mes, unidades: m.unidades }));
+
+/**
+ * 08o (§5.3, R-7): lo sin OC emitida (borrador, no histórico) con pendiente que le queda a cada paquete: el rótulo de un paquete cerrado dice
+ * «(quedan 100 u sin OC emitida)». Solo paquetes con algo.
+ */
+export function posiblesPorPaquete(asignaciones: readonly AsignacionTarjeta[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const a of asignaciones) if (a.paquete && esPosible(a) && a.pendiente > 0) m.set(a.paquete.id, (m.get(a.paquete.id) ?? 0) + a.pendiente);
+  return m;
+}
+
+/** 08o (R-2): el texto en que busca `q` por las compras sin OC emitida de la tarjeta (su número y, si ya lo tiene, su número de OC). */
+export const textoComprasSinOc = (ingreso: Pick<IngresoEmbarqueApi, "compras_sin_oc">): string => ingreso.compras_sin_oc.map((c) => `${c.numero} ${c.numero_oc ?? ""}`).join(" ");
 
 // ─── Validación (§2, R-5) ───
 
@@ -285,16 +343,19 @@ export function sinEmbarque(e: EntradaSinAsignar, vencido: VencidoSinEmbarqueApi
   };
 }
 
-// ─── Orden (§5.1, R-13) ───
+// ─── Orden (§5.1, R-13; 08o §4.1) ───
 
-type ParaOrden = { id: string; codigo: string; estado: EstadoEmbarque; periodo_llegada: Mes; ingreso: Pick<IngresoEmbarqueApi, "por_ingresar" | "primer_mes"> };
+type ParaOrden = { id: string; codigo: string; estado: EstadoEmbarque; periodo_llegada: Mes; ingreso: Pick<IngresoEmbarqueApi, "por_ingresar" | "borrador" | "primer_mes"> };
 
-/** 0 = con por ingresar, 1 = sin pendiente, 2 = cancelado. */
-const grupo = (e: ParaOrden) => (e.estado === "cancelado" ? 2 : e.ingreso.por_ingresar > 0 ? 0 : 1);
+/** 08o: lo que se espera del embarque (firme + sin OC emitida). */
+const pendienteTotal = (e: Pick<ParaOrden, "ingreso">) => e.ingreso.por_ingresar + e.ingreso.borrador;
+
+/** 0 = con pendiente (firme o sin OC emitida), 1 = sin pendiente, 2 = cancelado. */
+const grupo = (e: ParaOrden) => (e.estado === "cancelado" ? 2 : pendienteTotal(e) > 0 ? 0 : 1);
 
 /**
- * Comparador de las tarjetas: primero las que tienen por ingresar, por `primer_mes`; después las sin pendiente, por `periodo_llegada`; los
- * cancelados al final (por `periodo_llegada`). Desempate por código y, al final, por id (orden total y estable).
+ * Comparador de las tarjetas: primero las que tienen pendiente (firme o sin OC emitida), por `primer_mes`; después las sin pendiente, por
+ * `periodo_llegada`; los cancelados al final (por `periodo_llegada`). Desempate por código y, al final, por id (orden total y estable).
  */
 export function ordenTarjetas(a: ParaOrden, b: ParaOrden): number {
   const ga = grupo(a);
@@ -305,9 +366,12 @@ export function ordenTarjetas(a: ParaOrden, b: ParaOrden): number {
   return comparar(mesA, mesB) || comparar(a.codigo, b.codigo) || comparar(a.id, b.id);
 }
 
-/** Filtro `pendiente` de la lista: `con` = no cancelado con por ingresar; `sin` = no cancelado sin por ingresar; `todos`. */
+/**
+ * Filtro `pendiente` de la lista (08o: decide por `por_ingresar + borrador`): `con` = no cancelado con algo pendiente; `sin` = no cancelado
+ * sin nada pendiente; `todos`.
+ */
 export function pasaFiltroPendiente(e: Pick<ParaOrden, "estado" | "ingreso">, filtro: "con" | "sin" | "todos"): boolean {
   if (filtro === "todos") return true;
   if (e.estado === "cancelado") return false;
-  return filtro === "con" ? e.ingreso.por_ingresar > 0 : e.ingreso.por_ingresar === 0;
+  return filtro === "con" ? pendienteTotal(e) > 0 : pendienteTotal(e) === 0;
 }

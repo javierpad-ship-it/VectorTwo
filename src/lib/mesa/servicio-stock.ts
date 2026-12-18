@@ -133,6 +133,9 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
       const embs = asig.flatMap((a) => embarques.get(a.embarque_id) ?? []);
       const asignadas = asig.reduce((s, a) => s + a.unidades, 0);
       const codigos = [...new Set(embs.map((x) => x.codigo))].sort();
+      // 08o: lo asignado a embarques no cancelados, en proporción a esta porción de la entrega (un lote reparte la entrega en varias filas).
+      const enEmbarques = asig.reduce((s, a) => s + (embarques.get(a.embarque_id)?.estado === "cancelado" || !embarques.has(a.embarque_id) ? 0 : a.unidades), 0);
+      const unidadesDeEntrega = unidadesEntrega.get(cand.entrega_id) ?? 0;
       empujar(candidatasPorGml, f.gml_id, {
         gml_id: f.gml_id,
         agrupacion_marca_id: f.agrupacion_marca_id,
@@ -150,6 +153,7 @@ async function cargar(d: Db, e: EntradaContextoStock, cargaId: string): Promise<
           sinAsignar: asignadas < (unidadesEntrega.get(cand.entrega_id) ?? 0),
         }),
         estado_compra: cand.estado,
+        en_embarque: unidadesDeEntrega > 0 ? Math.min(cand.pendiente, cand.pendiente * Math.min(1, enEmbarques / unidadesDeEntrega)) : 0,
       });
     }
   }

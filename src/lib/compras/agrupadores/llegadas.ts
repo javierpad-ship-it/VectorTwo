@@ -1,17 +1,22 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { etiquetaMesCorta, mesDe } from "@/lib/compras/reglas";
-import type { EstadoCompra, Mes } from "@/lib/compras/tipos";
-import { cuenta, esVencidaEn, mesDeVencimiento, type AsignacionTarjeta } from "./tarjetas";
+import { etapaDeCompra } from "@/lib/compras/etapas";
+import { ESTADOS_SIN_OC_EMITIDA, type EstadoCompra, type EtapaCompra, type Mes } from "@/lib/compras/tipos";
+import { cuenta, esPosible, esVencidaEn, etapaDe, mesDeVencimiento, seEspera, type AsignacionTarjeta } from "./tarjetas";
 import { mesSiguiente, periodoLlegada, sha256Hex, type CambioIngresoPaquete, type ParteSueltaAMover } from "./movimiento";
-import type { CierreDetalleApi, CompraLlegadaApi, GrupoVistaCerrarApi, NoVencidoApi, VencidoSinEmbarqueApi } from "./tipos-api";
+import type { BloqueoCierreApi, CierreDetalleApi, CompraLlegadaApi, GrupoVistaCerrarApi, NoVencidoApi, VencidoSinEmbarqueApi } from "./tipos-api";
 import type { EstadoEmbarque, EstadoPaquete, MotivoFuncionAgrupador, TipoCierre } from "./tipos";
 
 /**
  * «Por cerrar» (ficha 08e, §2, §3.4 y §3.6.4 a §3.6.7): qué llegadas están vencidas respecto de `k'`, el plan de `cerrar_llegadas` y lo que
  * piden las reprogramaciones. PURO: no lee la base ni el reloj; `servicio.ts` arma las entradas con el mundo ya leído.
  *
- * UNA SOLA REGLA con las tarjetas de 08f: una asignación es «por ingresar» si `cuenta` (de `tarjetas.ts`, no copiada) y su pendiente es > 0;
+ * 08o (decisiones 562 y 563): lo que se espera es firme + sin OC emitida (`seEspera` de `tarjetas.ts`). Lo sin OC emitida vence, entra en la
+ * lista y se reprograma como lo firme, pero NO se cierra: las recepciones, `desalineadas` y lo que decide «Recibido» son solo firmes, y un
+ * grupo con algo sin OC emitida vencido no se cierra (`sin_oc_vencido`, con un texto por etapa).
+ *
+ * UNA SOLA REGLA con las tarjetas de 08f: una asignación es «por ingresar» si `seEspera` (de `tarjetas.ts`, no copiada) y su pendiente es > 0;
  * es VENCIDA si además su mes de vencimiento es `≤ k'` (`esVencidaEn` de `tarjetas.ts`: el mes de su ENTREGA, que es el que lee el flujo y
  * el que exige `cerrar_llegadas`; manda la entrega aunque el mes de ingreso, `mesDeDestino`, sea otro). Así un embarque está en la lista si y solo si su insignia es «Ingreso vencido» (R-2). Los pendientes llegan ya calculados con `pendientesPorParte` (exactos tras un cierre; estimados con
  * el FIFO de M8 para las recepciones heredadas).
@@ -50,6 +55,8 @@ export type CompraLlegada = {
   numero: string;
   numero_oc: string | null;
   estado: EstadoCompra;
+  /** 08o: etapa comercial (`etapaDeCompra`); ausente = se deriva del estado. */
+  etapa?: EtapaCompra;
   revision: number;
   proveedor: { id: string; nombre: string };
   fecha_compra: string;
@@ -80,23 +87,40 @@ export type RecepcionCierre = { compra_id: string; linea_id: string; entrega_id:
  */
 export type BloqueoFechaCompra = { compra_id: string; numero: string; fecha_compra: string; mes_llegada: Mes };
 
+/**
+ * 08o (decisión 563): una compra SIN OC EMITIDA (borrador) con algo vencido en la parte o el embarque. No se cierra: en negociación o
+ * propuesta no pudo haber llegado (se reprograma); en aprobación, si llegó, se completa la aprobación y se emite la OC. `mes_llegada`: el
+ * primer mes vencido.
+ */
+export type BloqueoSinOc = { compra_id: string; numero: string; etapa: EtapaCompra; fecha_compra: string; mes_llegada: Mes };
+
 export type ParteVencida = {
   paquete: (PaqueteLlegada & { ingreso_propio: boolean }) | null;
   meses: Mes[];
+  /** Vencido firme (lo que se cerraría). */
   vencido: number;
+  /** 08o: vencido sin OC emitida (no se cierra). */
+  vencido_posibles: number;
   compras: CompraLlegadaApi[];
   estimado: boolean;
+  /** Vencidas FIRMES cuya entrega quedó después de k' (defensa; con la regla de vencido queda en 0). */
   desalineadas: number;
+  /** Solo firmes: nunca una recepción de un borrador (I-E1). */
   recepciones: RecepcionCierre[];
   /** Compras con fecha posterior al mes de su llegada en esta parte: la parte (y su embarque) no se cierra. */
   bloqueos: BloqueoFechaCompra[];
+  /** 08o: compras sin OC emitida con algo vencido en esta parte: la parte (y su embarque) no se cierra. */
+  sin_oc: BloqueoSinOc[];
 };
 
 export type LlegadaEmbarque = {
   tipo: "embarque";
   embarque: EmbarqueLlegada;
   rotulo: string;
+  /** Vencido firme. */
   vencido: number;
+  /** 08o: vencido sin OC emitida. El grupo existe si `vencido + vencido_posibles > 0`. */
+  vencido_posibles: number;
   meses: Mes[];
   partes: ParteVencida[];
   no_vencido: NoVencidoApi[];
@@ -113,6 +137,8 @@ export type LlegadaEmbarque = {
   borradores_del_embarque: { id: string; numero: string }[];
   /** Compras con fecha posterior al mes de su llegada (de todas las partes): el embarque entero no se cierra. */
   bloqueos: BloqueoFechaCompra[];
+  /** 08o: compras sin OC emitida con algo vencido (de todas las partes): el embarque entero no se cierra. */
+  sin_oc: BloqueoSinOc[];
 };
 
 export type LlegadaCompra = {
@@ -137,7 +163,8 @@ export type Llegadas = {
   /** Embarques y compras con algo vencido, en orden de ingreso al stock (del más antiguo al más reciente). */
   grupos: (LlegadaEmbarque | LlegadaCompra)[];
   vacios: EmbarqueVacio[];
-  totales: { llegadas: number; embarques: number; compras: number; unidades: number };
+  /** `unidades` = vencido firme; 08o: `unidades_posibles` = vencido sin OC emitida. `llegadas` y `embarques` cuentan también los grupos solo sin OC emitida. */
+  totales: { llegadas: number; embarques: number; compras: number; unidades: number; unidades_posibles: number };
 };
 
 // ─── Rótulos ───
@@ -197,6 +224,84 @@ function unirBloqueos(listas: readonly (readonly BloqueoFechaCompra[])[]): Bloqu
   return [...m.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id));
 }
 
+// ─── 08o: lo sin OC emitida vencido no se cierra (§5.3, decisión 563) ───
+
+/** Etapa en minúscula para los textos: «en negociación», «en propuesta», «por aprobar» (JPA y SA). */
+const ETAPA_EN_TEXTO: Record<EtapaCompra, string> = {
+  negociacion: "en negociación",
+  propuesta: "en propuesta",
+  aprobacion_jpa: "por aprobar",
+  aprobacion_sa: "por aprobar",
+  oc_emitida: "con la OC emitida",
+  desestimada: "desestimada",
+};
+
+/** Lo que se dice para mover solo lo sin OC emitida de un embarque mixto (algo firme vencido) y cerrar el resto. */
+export const TEXTO_PARTIR_SIN_OC = (varias: boolean) =>
+  `Para mover solo ${varias ? "esas compras" : "esa compra"}, usa Partir ingreso… en el detalle del embarque; después cierra el resto.`;
+
+/** La frase de UNA compra sin OC emitida vencida, según su etapa. */
+function fraseSinOc(b: BloqueoSinOc): string {
+  if (b.etapa === "aprobacion_jpa" || b.etapa === "aprobacion_sa") {
+    return `La compra ${b.numero} está por aprobar: si llegó, completa la aprobación, emite la OC y vuelve a cerrar; si no llegó, reprográmala.`;
+  }
+  if (b.etapa === "negociacion" || b.etapa === "propuesta") return `La compra ${b.numero} está ${ETAPA_EN_TEXTO[b.etapa]}: no puede haber llegado. Reprográmala.`;
+  return `La compra ${b.numero} no tiene la OC emitida: reprográmala.`;
+}
+
+/**
+ * «La compra C-000140 está en negociación: no puede haber llegado. Reprográmala.» / «La compra C-000141 está por aprobar: si llegó, …». Una
+ * frase por compra (por número) y, si el grupo es mixto (`mixto`: tiene algo firme vencido), la de «Partir ingreso…». `null` sin compras.
+ */
+export function textoSinOcVencido(sinOc: readonly BloqueoSinOc[], mixto: boolean): string | null {
+  if (sinOc.length === 0) return null;
+  const frases = [...sinOc].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id)).map(fraseSinOc);
+  return [...frases, ...(mixto ? [TEXTO_PARTIR_SIN_OC(sinOc.length > 1)] : [])].join(" ");
+}
+
+/**
+ * El bloqueo de cierre de un grupo o paquete (`null` = se puede cerrar). `sin_oc_vencido` tiene precedencia sobre `fecha_compra_posterior`:
+ * si concurren, el motivo es `sin_oc_vencido`, el texto lleva las dos frases (primero la de sin OC emitida) y `compras`, todas (R-6).
+ */
+export function bloqueoDeCierre(sinOc: readonly BloqueoSinOc[], fechas: readonly BloqueoFechaCompra[], mixto: boolean): BloqueoCierreApi | null {
+  const textoSinOc = textoSinOcVencido(sinOc, mixto);
+  const textoFecha = textoFechaCompraPosterior(fechas);
+  if (textoSinOc === null && textoFecha === null) return null;
+  const compras = new Map<string, BloqueoCierreApi["compras"][number]>();
+  for (const b of sinOc) compras.set(b.compra_id, { id: b.compra_id, numero: b.numero, fecha_compra: b.fecha_compra, mes_llegada: b.mes_llegada });
+  for (const b of fechas) if (!compras.has(b.compra_id)) compras.set(b.compra_id, { id: b.compra_id, numero: b.numero, fecha_compra: b.fecha_compra, mes_llegada: b.mes_llegada });
+  const lista = [...compras.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.id, b.id));
+  if (textoSinOc !== null) return { motivo: "sin_oc_vencido", texto: textoFecha === null ? textoSinOc : `${textoSinOc} ${textoFecha}`, compras: lista };
+  return { motivo: "fecha_compra_posterior", texto: textoFecha ?? "", compras: lista };
+}
+
+/** Las compras sin OC emitida de esas asignaciones vencidas (una por compra, con el primer mes vencido), por número. */
+function sinOcDe(vencidas: readonly AsignacionLlegada[], compras: ReadonlyMap<string, CompraLlegada>): BloqueoSinOc[] {
+  const m = new Map<string, BloqueoSinOc>();
+  for (const a of vencidas) {
+    if (!esPosible(a)) continue;
+    const mes = mesDeVencimiento(a);
+    const previo = m.get(a.compra.id);
+    if (previo && previo.mes_llegada <= mes) continue;
+    const c = compras.get(a.compra.id);
+    m.set(a.compra.id, { compra_id: a.compra.id, numero: a.compra.numero, etapa: c ? etapaDeLlegada(c) : etapaDe(a.compra), fecha_compra: c?.fecha_compra ?? "", mes_llegada: mes });
+  }
+  return [...m.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id));
+}
+
+/** Une las compras sin OC emitida de varias partes (una por compra, con el primer mes). */
+function unirSinOc(listas: readonly (readonly BloqueoSinOc[])[]): BloqueoSinOc[] {
+  const m = new Map<string, BloqueoSinOc>();
+  for (const b of listas.flat()) {
+    const previo = m.get(b.compra_id);
+    if (!previo || b.mes_llegada < previo.mes_llegada) m.set(b.compra_id, b);
+  }
+  return [...m.values()].sort((a, b) => comparar(a.numero, b.numero) || comparar(a.compra_id, b.compra_id));
+}
+
+/** La etapa de una compra de «Por cerrar» (la leída o, si no, la derivada del estado). */
+const etapaDeLlegada = (c: Pick<CompraLlegada, "estado" | "etapa">): EtapaCompra => c.etapa ?? etapaDeCompra({ estado: c.estado });
+
 const ETIQUETA_SIGUE: Partial<Record<EstadoEmbarque, string>> = { planificado: "sigue planificado", en_transito: "sigue en tránsito" };
 
 /**
@@ -225,6 +330,9 @@ const esVencida = (a: AsignacionLlegada, k: Mes) => esVencidaEn(a, k);
  * `mesDeVencimiento` (manda la entrega) no ocurre; `desalineadas` queda en 0.
  */
 const esDesalineadaVencida = (a: AsignacionLlegada, k: Mes) => esVencida(a, k) && a.periodo_entrega > k;
+/** 08o: lo que se cerraría de una parte: solo lo FIRME vencido y no desalineado (nunca un borrador). */
+const esCerrable = (a: AsignacionLlegada, k: Mes) => cuenta(a) && !esDesalineadaVencida(a, k);
+const sumarPendiente = (l: readonly AsignacionLlegada[]) => l.reduce((s, a) => s + a.pendiente, 0);
 
 function unidadesPorCompra(items: readonly { compra_id: string; unidades: number }[], compras: ReadonlyMap<string, CompraLlegada>): CompraLlegadaApi[] {
   const suma = new Map<string, number>();
@@ -232,7 +340,16 @@ function unidadesPorCompra(items: readonly { compra_id: string; unidades: number
   return [...suma]
     .map(([id, unidades]) => {
       const c = compras.get(id);
-      return { id, numero: c?.numero ?? "—", numero_oc: c?.numero_oc ?? null, proveedor: c?.proveedor.nombre ?? "—", unidades };
+      return {
+        id,
+        numero: c?.numero ?? "—",
+        numero_oc: c?.numero_oc ?? null,
+        proveedor: c?.proveedor.nombre ?? "—",
+        unidades,
+        // 08o: la compra está en borrador (sin OC emitida) y su etapa.
+        sin_oc: c ? ESTADOS_SIN_OC_EMITIDA.includes(c.estado) : false,
+        etapa: c ? etapaDeLlegada(c) : "oc_emitida",
+      };
     })
     .sort((a, b) => comparar(a.numero, b.numero) || comparar(a.id, b.id));
 }
@@ -253,28 +370,33 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
   const partes: ParteVencida[] = [...porParte]
     .map(([clave, lista]): ParteVencida => {
       const p = clave === "" ? undefined : paquete.get(clave);
-      const cerrables = lista.filter((a) => !esDesalineadaVencida(a, k));
+      // 08o: recepciones y desalineadas, solo de lo firme; lo sin OC emitida va aparte (`vencido_posibles`, `sin_oc`).
+      const firmes = lista.filter(cuenta);
+      const cerrables = lista.filter((a) => esCerrable(a, k));
       return {
         paquete: p ? { ...p, ingreso_propio: p.fecha_ingreso !== null } : null,
         meses: unicos(lista.map(mesDeVencimiento)),
-        vencido: lista.reduce((s, a) => s + a.pendiente, 0),
+        vencido: sumarPendiente(firmes),
+        vencido_posibles: sumarPendiente(lista.filter(esPosible)),
         compras: unidadesPorCompra(lista.map((a) => ({ compra_id: a.compra.id, unidades: a.pendiente })), compras),
         estimado: lista.some((a) => a.estimada),
-        desalineadas: lista.length - cerrables.length,
+        desalineadas: firmes.length - cerrables.length,
         recepciones: cerrables.map(recepcionDe),
         bloqueos: bloqueosFechaCompra(cerrables.map(recepcionDe), compras),
+        sin_oc: sinOcDe(lista, compras),
       };
     })
     // «Sin paquete» primero; después por código de paquete.
     .sort((a, b) => comparar(a.paquete?.codigo ?? "", b.paquete?.codigo ?? "") || comparar(a.paquete?.id ?? "", b.paquete?.id ?? ""));
 
-  const noVencido = new Map<Mes, { unidades: number; paquetes: Set<string> }>();
+  const noVencido = new Map<Mes, { unidades: number; posibles: number; paquetes: Set<string> }>();
   for (const a of asignaciones) {
-    if (!cuenta(a) || a.pendiente <= 0 || esVencida(a, k)) continue;
+    if (!seEspera(a) || a.pendiente <= 0 || esVencida(a, k)) continue;
     // El mes en que el flujo la espera (el de su entrega, como la regla de vencido).
     const mes = mesDeVencimiento(a);
-    const m = noVencido.get(mes) ?? { unidades: 0, paquetes: new Set<string>() };
-    m.unidades += a.pendiente;
+    const m = noVencido.get(mes) ?? { unidades: 0, posibles: 0, paquetes: new Set<string>() };
+    if (cuenta(a)) m.unidades += a.pendiente;
+    else m.posibles += a.pendiente;
     if (a.paquete) m.paquetes.add(a.paquete.codigo);
     noVencido.set(mes, m);
   }
@@ -285,9 +407,10 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
     embarque: e,
     rotulo: rotuloEmbarque(e.codigo),
     vencido: partes.reduce((s, p) => s + p.vencido, 0),
+    vencido_posibles: partes.reduce((s, p) => s + p.vencido_posibles, 0),
     meses: unicos(vencidas.map(mesDeVencimiento)),
     partes,
-    no_vencido: [...noVencido].sort(([a], [b]) => comparar(a, b)).map(([mes, m]) => ({ mes, unidades: m.unidades, paquetes: [...m.paquetes].sort(comparar) })),
+    no_vencido: [...noVencido].sort(([a], [b]) => comparar(a, b)).map(([mes, m]) => ({ mes, unidades: m.unidades, posibles: m.posibles, paquetes: [...m.paquetes].sort(comparar) })),
     compras: unidadesPorCompra(vencidas.map((a) => ({ compra_id: a.compra.id, unidades: a.pendiente })), compras),
     estimado: vencidas.some((a) => a.estimada),
     borradores_excluidos: borradores.size,
@@ -297,6 +420,7 @@ function llegadaDeEmbarque(item: EntradaLlegadas["embarques"][number], k: Mes, c
     pendientes: asignaciones.filter(cuenta).map((a) => ({ id: a.id, pendiente: a.pendiente })),
     borradores_del_embarque: borradoresDelEmbarque(asignaciones),
     bloqueos: unirBloqueos(partes.map((p) => p.bloqueos)),
+    sin_oc: unirSinOc(partes.map((p) => p.sin_oc)),
   };
 }
 
@@ -387,7 +511,13 @@ export function vencidoSinEmbarque(entrada: Pick<EntradaLlegadas, "k_prima" | "c
 /** Totales de una lista de grupos (la alerta y la cabecera de la pestaña). */
 export function totalesDe(grupos: readonly (LlegadaEmbarque | LlegadaCompra)[]): Llegadas["totales"] {
   const embarques = grupos.filter((g) => g.tipo === "embarque").length;
-  return { llegadas: grupos.length, embarques, compras: grupos.length - embarques, unidades: grupos.reduce((s, g) => s + g.vencido, 0) };
+  return {
+    llegadas: grupos.length,
+    embarques,
+    compras: grupos.length - embarques,
+    unidades: grupos.reduce((s, g) => s + g.vencido, 0),
+    unidades_posibles: grupos.reduce((s, g) => s + (g.tipo === "embarque" ? g.vencido_posibles : 0), 0),
+  };
 }
 
 /** Orden de la pestaña: primer mes vencido, después la fecha (ingreso al stock del embarque; entrega de la compra), el rótulo y el id. */
@@ -586,6 +716,9 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
       if (e.estado === "cancelado") return rechazo("embarque_no_editable");
       const g = grupoEmbarque.get(e.id);
       if (g) {
+        // 08o (R-6): lo sin OC emitida vencido va ANTES de la guarda de desalineado (sin firmes, `recepciones` está vacío) y manda sobre la fecha.
+        const sinOc = bloqueoDeCierre(g.sin_oc, g.bloqueos, g.vencido > 0);
+        if (sinOc?.motivo === "sin_oc_vencido") return rechazo("sin_oc_vencido", sinOc.texto);
         if (g.recepciones.length === 0) return rechazo("sin_vencido", `Lo vencido de ${g.rotulo} está desalineado: realinéalo antes de cerrarlo.`);
         const bloqueo = textoFechaCompraPosterior(g.bloqueos);
         if (bloqueo) return rechazo("fecha_compra_posterior", bloqueo);
@@ -629,6 +762,9 @@ export function planCerrar(pedido: { grupos: readonly GrupoPedido[]; nota?: stri
     const g = grupoEmbarque.get(e.id);
     const parte = g?.partes.find((pt) => pt.paquete?.id === x.paquete.id);
     if (!g || !parte) return rechazo("sin_vencido", `El paquete ${x.paquete.codigo} no tiene nada vencido por cerrar.`);
+    // 08o (R-6): como en el embarque, antes de la guarda de desalineado.
+    const sinOc = bloqueoDeCierre(parte.sin_oc, parte.bloqueos, parte.vencido > 0);
+    if (sinOc?.motivo === "sin_oc_vencido") return rechazo("sin_oc_vencido", sinOc.texto);
     if (parte.recepciones.length === 0) return rechazo("sin_vencido", `Lo vencido del paquete ${x.paquete.codigo} está desalineado: realinéalo antes de cerrarlo.`);
     const bloqueo = textoFechaCompraPosterior(parte.bloqueos);
     if (bloqueo) return rechazo("fecha_compra_posterior", bloqueo);
@@ -676,7 +812,8 @@ export function cambioReprogramarEmbarque(g: LlegadaEmbarque, fecha: string): { 
   let sigueAlEmbarque = false;
   const paquetes: CambioIngresoPaquete[] = [];
   for (const p of g.partes) {
-    if (p.vencido <= 0) continue;
+    // 08o: lo sin OC emitida vencido también se reprograma.
+    if (p.vencido + p.vencido_posibles <= 0) continue;
     if (p.paquete === null || !p.paquete.ingreso_propio) sigueAlEmbarque = true;
     else if (p.paquete.estado === "abierto") paquetes.push({ id: p.paquete.id, fecha_ingreso: fecha });
   }
@@ -706,7 +843,8 @@ export function sigueVencidaTras(
   const piso = e.fecha_llegada_real ?? e.fecha_llegada_estimada;
   const movidos = new Map(cambio.paquetes.map((p) => [p.id, p.fecha_ingreso]));
   for (const a of asignaciones) {
-    if (!cuenta(a) || a.pendiente <= 0) continue;
+    // 08o: también lo sin OC emitida (`seEspera`): el Flujo lo sigue esperando igual.
+    if (!seEspera(a) || a.pendiente <= 0) continue;
     let mes: Mes;
     if (a.paquete && movidos.has(a.paquete.id)) {
       const f = movidos.get(a.paquete.id) ?? null;

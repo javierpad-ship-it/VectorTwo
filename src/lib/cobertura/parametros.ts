@@ -9,7 +9,8 @@ import type { ParametrosCoberturaApi } from "./tipos-api";
 /** 2 (2026-12-11): cuatro bandas (quiebre < 2, bajo, sano, exceso) y `banda_quiebre` en los parámetros. */
 /** 3 (2026-12-11): la banda se decide con el IMI real, no con el redondeado (decisión 480). */
 /** 4 (2026-12-12, ficha 16c): suma `agrupaciones`, `reparto_de_grupo` y `lineas[].por_agrupacion` (cambia la forma del resultado cacheado). */
-export const VERSION_METODO_COBERTURA = 4;
+/** 5 (2026-12-18, ficha 08o): el aviso de posibles vencidas se parte en `vencidas_posibles_en_embarques` (a «Por cerrar») y el de Registro. */
+export const VERSION_METODO_COBERTURA = 5;
 
 /**
  * Pregunta 3 de §11 (defecto «sí»): el comprador ve las cifras del plan por línea (cierre, vendido, total del año siguiente, aperturas, fuente, estado,

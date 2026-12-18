@@ -146,6 +146,11 @@ export type CandidataLlegada = {
    * `estado` (que es el logístico). No entra en `claveLinea` ni en lo que ve la ventana de llegadas.
    */
   estado_compra: EstadoCompra;
+  /**
+   * 08o (§5.4, aditivo): la parte de `pendiente` asignada a embarques no cancelados (Σ asignaciones de la entrega, en proporción a esta porción y
+   * con tope `pendiente`). Inicio la usa para partir el aviso de posibles vencidas. No entra en `claveLinea` ni en la ventana. Ausente = 0.
+   */
+  en_embarque?: number;
 };
 
 const claveLinea = (c: CandidataLlegada) => [c.periodo, c.vencida ? 1 : 0, c.compra_numero, c.numero_oc ?? "", c.embarque ?? "", c.marca ?? "", c.gml ?? "", c.estado].join("|");

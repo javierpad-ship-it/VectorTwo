@@ -149,13 +149,32 @@ export function ventaPorMes(e: {
  * Lo que Inicio lee de una entrega pendiente del contexto de stock de la mesa (`CandidataLlegada`). `agrupacion_marca_id` (16c): opcional; solo lo
  * usan las partes por agrupación (sin él, una candidata va a la agrupación «» y sale como «Sin nombre»).
  */
-export type CandidataCobertura = { gml_id: string; periodo: string; vencida: boolean; pendiente: number; estado_compra: EstadoCompra; agrupacion_marca_id?: string };
+export type CandidataCobertura = {
+  gml_id: string;
+  periodo: string;
+  vencida: boolean;
+  pendiente: number;
+  estado_compra: EstadoCompra;
+  agrupacion_marca_id?: string;
+  /**
+   * 08o (§5.4): la parte del pendiente asignada a embarques activos (Σ asignaciones de la entrega, en proporción y con tope el pendiente; exacta
+   * en los borradores, que no tienen recepciones). Ausente = 0. Solo parte el aviso de posibles vencidas: lo de un embarque se reprograma en
+   * «Por cerrar» y lo suelto en Registro.
+   */
+  en_embarque?: number;
+};
 /** Una recepción registrada (por mes de recepción). Siempre firme. `agrupacion_marca_id`, como en `CandidataCobertura`. */
 export type RecepcionCobertura = { gml_id: string; periodo: string; unidades: number; agrupacion_marca_id?: string };
 
 export const esPosible = (estado: EstadoCompra): boolean => ESTADOS_COMPRA_POSIBLES.includes(estado);
 
-export type LlegadasLamina = { serie: Serie; vencidas: { firmes: number; posibles: number }; fuera: { firmes: number; posibles: number } };
+export type LlegadasLamina = {
+  serie: Serie;
+  vencidas: { firmes: number; posibles: number };
+  /** 08o: la parte de `vencidas.posibles` asignada a embarques (`en_embarque`): su aviso enlaza a «Por cerrar»; el resto, a Registro. */
+  vencidas_posibles_en_embarque: number;
+  fuera: { firmes: number; posibles: number };
+};
 
 /**
  * Llegadas de unos GML en la grilla, por serie: la entrega pendiente vencida (`periodo ≤ k'`) suma en el PRIMER mes (y en `vencidas` de su serie);
@@ -173,6 +192,7 @@ export function llegadasDeLamina(e: {
   const indice = new Map(e.meses.map((m, i) => [m, i]));
   const serie: Serie = { firmes: Array.from({ length: n }, () => 0), posibles: Array.from({ length: n }, () => 0) };
   const vencidas = { firmes: 0, posibles: 0 };
+  let posiblesEnEmbarque = 0;
   const fuera = { firmes: 0, posibles: 0 };
   const entra = (g: string) => e.gmlIds === null || e.gmlIds.has(g);
   for (const c of e.candidatas) {
@@ -186,6 +206,7 @@ export function llegadasDeLamina(e: {
     }
     serie[s][i] += c.pendiente;
     if (vencida) vencidas[s] += c.pendiente;
+    if (vencida && s === "posibles") posiblesEnEmbarque += Math.min(c.pendiente, Math.max(0, c.en_embarque ?? 0));
   }
   for (const r of e.recepciones) {
     if (!entra(r.gml_id) || r.periodo <= e.kPrima || !(r.unidades > 0)) continue;
@@ -193,7 +214,7 @@ export function llegadasDeLamina(e: {
     if (i === undefined) fuera.firmes += r.unidades;
     else serie.firmes[i] += r.unidades;
   }
-  return { serie, vencidas, fuera };
+  return { serie, vencidas, vencidas_posibles_en_embarque: posiblesEnEmbarque, fuera };
 }
 
 // ─── §5.5 Ajuste de Infantil (R-5) ───
@@ -317,6 +338,10 @@ const suma = (xs: readonly number[]): number => xs.reduce((s, x) => s + x, 0);
 const cerca = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
 const ESTADOS_APROBADA: readonly EstadoLamina[] = ["aprobada", "aprobada_con_cambios"];
 
+/** 08o (§5.4): «N u de compras sin OC emitida en embarques tenían que llegar en meses ya cerrados: reprográmalas en Por cerrar». */
+export const textoPosiblesEnEmbarques = (unidades: number): string =>
+  `${u(unidades)} de compras sin OC emitida en embarques tenían que llegar en meses ya cerrados: reprográmalas en Por cerrar.`;
+
 /** Enlace de las vencidas con OC: Viajes y embarques › Por cerrar (la pantalla lo muestra solo a quien puede cerrar). */
 export const ENLACE_POR_CERRAR = "/compras/agrupadores?pestana=por-cerrar";
 /** Enlace de las vencidas sin OC: el Registro de compras, donde se mueve la fecha esperada. */
@@ -413,6 +438,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
   let stockLineas = 0;
   let vencidasFirmes = 0;
   let vencidasPosibles = 0;
+  let vencidasPosiblesEnEmbarque = 0;
 
   for (const b of bases) {
     const avisos: CodigoAvisoLinea[] = [];
@@ -461,6 +487,7 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     fueraLineas = { firmes: fueraLineas.firmes + ll.fuera.firmes, posibles: fueraLineas.posibles + ll.fuera.posibles };
     vencidasFirmes += ll.vencidas.firmes;
     vencidasPosibles += ll.vencidas.posibles;
+    vencidasPosiblesEnEmbarque += ll.vencidas_posibles_en_embarque;
 
     if (partes) {
       const r = partes.deLamina({ b, meses, Y, venta: v.venta, venta_extra: v.venta_extra });
@@ -564,7 +591,12 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
     avisos.push({ codigo: "corrida_desactualizada", texto: `La corrida del motor${de} es anterior al último mes publicado (${mesCorto(e.kPrima)}): recalcula el motor en la Mesa.${vendido}` });
   }
   if (vencidasFirmes > 0) avisos.push({ codigo: "vencidas_firmes_al_primer_mes", texto: `${u(vencidasFirmes)} de compras con OC tenían que llegar en meses ya cerrados y se cuentan en ${primerMes}: ciérralas o reprográmalas.`, unidades: vencidasFirmes, enlace: ENLACE_POR_CERRAR });
-  if (vencidasPosibles > 0) avisos.push({ codigo: "vencidas_posibles_al_primer_mes", texto: `${u(vencidasPosibles)} de compras sin OC tenían su llegada esperada en meses ya cerrados y se cuentan en ${primerMes}: mueve la fecha esperada de la compra.`, unidades: vencidasPosibles, enlace: ENLACE_REGISTRO });
+  // 08o (§5.4, R-12): un aviso por unidad. Lo sin OC emitida asignado a un embarque se reprograma en «Por cerrar»; lo suelto, en Registro.
+  const posiblesEnEmbarque = Math.min(vencidasPosibles, vencidasPosiblesEnEmbarque);
+  const posiblesSueltas = vencidasPosibles - posiblesEnEmbarque;
+  if (posiblesEnEmbarque > 0)
+    avisos.push({ codigo: "vencidas_posibles_en_embarques", texto: textoPosiblesEnEmbarques(posiblesEnEmbarque), unidades: posiblesEnEmbarque, enlace: ENLACE_POR_CERRAR });
+  if (posiblesSueltas > 0) avisos.push({ codigo: "vencidas_posibles_al_primer_mes", texto: `${u(posiblesSueltas)} de compras sin OC tenían su llegada esperada en meses ya cerrados y se cuentan en ${primerMes}: mueve la fecha esperada de la compra.`, unidades: posiblesSueltas, enlace: ENLACE_REGISTRO });
   if (stockSinLamina > 0) avisos.push({ codigo: "stock_sin_lamina", texto: `${u(stockSinLamina)} de stock son de GML sin lámina en la mesa (incluido el género OTROS): no suman a ninguna línea.`, unidades: stockSinLamina });
   const porMesSinLamina = sinLamina.serie.firmes.map((f, i) => f + (sinLamina.serie.posibles[i] ?? 0));
   const llegaSinLamina = suma(porMesSinLamina);

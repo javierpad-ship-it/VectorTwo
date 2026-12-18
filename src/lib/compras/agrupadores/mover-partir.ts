@@ -223,10 +223,17 @@ function asignacionesTarjeta(m: Mapas, pend: PendientesPorParte, e: EmbarqueRegi
   return salida;
 }
 
-/** Por ingresar de un embarque (la cifra de su tarjeta, 08f) y su desglose por mes. */
-function porIngresar(m: Mapas, pend: PendientesPorParte, e: EmbarqueRegistro): { total: number; porMes: { mes: Mes; unidades: number }[] } {
+/**
+ * Por ingresar de un embarque (la cifra de su tarjeta, 08f): el firme (`total`), lo sin OC emitida (`posibles`, 08o §4.3) y el desglose por
+ * mes (meses con firme o sin OC emitida, como `por_mes` de la tarjeta).
+ */
+function porIngresar(m: Mapas, pend: PendientesPorParte, e: EmbarqueRegistro): { total: number; posibles: number; porMes: { mes: Mes; unidades: number; posibles: number }[] } {
   const ingreso = ingresoDeEmbarque(e, asignacionesTarjeta(m, pend, e), { k_prima: m.ctx.k_prima, hoy: "" });
-  return { total: ingreso.por_ingresar, porMes: ingreso.por_mes.map((x) => ({ mes: x.mes, unidades: x.unidades })) };
+  return {
+    total: ingreso.por_ingresar,
+    posibles: ingreso.borrador,
+    porMes: ingreso.por_mes.filter((x) => x.unidades + x.posibles > 0).map((x) => ({ mes: x.mes, unidades: x.unidades, posibles: x.posibles })),
+  };
 }
 
 /** ¿Le queda al embarque alguna asignación activa con algo pendiente (también en borrador)? */
@@ -246,13 +253,15 @@ function simular(ctx: ContextoMovimiento, movimientos: readonly MovimientoPlan[]
 }
 
 function efectoDe(s: Simulacion, e: EmbarqueRegistro, validaciones: ReadonlySet<string>, nuevo: { codigo: string | null } | null): EfectoTarjetaApi {
-  const antes = nuevo ? { total: 0 } : porIngresar(s.antes.m, s.antes.pend, e);
+  const antes = nuevo ? { total: 0, posibles: 0 } : porIngresar(s.antes.m, s.antes.pend, e);
   const despues = porIngresar(s.despues.m, s.despues.pend, e);
   return {
     embarque_id: nuevo ? null : e.id,
     codigo: nuevo ? nuevo.codigo : e.codigo,
     por_ingresar_antes: antes.total,
     por_ingresar_despues: despues.total,
+    posibles_antes: antes.posibles,
+    posibles_despues: despues.posibles,
     por_mes_despues: despues.porMes,
     validacion_caduca: !nuevo && validaciones.has(e.id),
   };

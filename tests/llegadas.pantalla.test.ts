@@ -99,7 +99,7 @@ import {
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => {};
 const HOY = "2026-12-04";
-const RESUMEN: ResumenLlegadasApi = { estado: "ok", k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 3, embarques: 2, compras: 1, unidades: 850 };
+const RESUMEN: ResumenLlegadasApi = { estado: "ok", k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 };
 const datos = llegadasEjemplo();
 const RAIZ = path.resolve(__dirname, "..");
 const fuente = (r: string) => readFileSync(path.join(RAIZ, r), "utf8");
@@ -119,20 +119,20 @@ describe("R-21 · la alerta al entrar", () => {
   });
 
   it("con una sola llegada habla en singular; con solo embarques no nombra compras", () => {
-    const v = vistaAvisoLlegadas({ ...RESUMEN, llegadas: 1, embarques: 1, compras: 0, unidades: 250 });
+    const v = vistaAvisoLlegadas({ ...RESUMEN, llegadas: 1, embarques: 1, compras: 0, unidades: 250, unidades_posibles: 0 });
     expect(v.tipo === "aviso" && v.detalle).toBe("1 llegada con ingreso anterior a diciembre 2026 (1 embarque · 250 u). El stock está cargado hasta noviembre 2026: ciérrala si ya llegó (no mueve stock) o reprográmala si no.");
     expect(desgloseLlegadas({ embarques: 0, compras: 2 })).toBe("2 compras sin embarque");
   });
 
   it("con 0 vencidos, con no_disponible o si la lectura falló no pinta nada", () => {
-    expect(vistaAvisoLlegadas({ ...RESUMEN, llegadas: 0, embarques: 0, compras: 0, unidades: 0 }).tipo).toBe("nada");
+    expect(vistaAvisoLlegadas({ ...RESUMEN, llegadas: 0, embarques: 0, compras: 0, unidades: 0, unidades_posibles: 0 }).tipo).toBe("nada");
     expect(vistaAvisoLlegadas({ estado: "no_disponible" }).tipo).toBe("nada");
     expect(vistaAvisoLlegadas(null).tipo).toBe("nada");
     expect(html(createElement(AvisoLlegadasVencidasVista, { resumen: { estado: "no_disponible" } }))).toBe("");
   });
 
   it("R-1: el periodo lo pone k', no el calendario (con noviembre sin publicar dice «anterior a noviembre 2026»)", () => {
-    const v = vistaAvisoLlegadas({ ...RESUMEN, k_prima: "2026-10", periodo_actual: "2026-11", llegadas: 2, embarques: 1, compras: 1, unidades: 450 });
+    const v = vistaAvisoLlegadas({ ...RESUMEN, k_prima: "2026-10", periodo_actual: "2026-11", llegadas: 2, embarques: 1, compras: 1, unidades: 450, unidades_posibles: 0 });
     expect(v.tipo === "aviso" && v.detalle).toContain("anterior a noviembre 2026");
     expect(v.tipo === "aviso" && v.detalle).toContain("cargado hasta octubre 2026");
     expect(mesEnPalabras("2026-09")).toBe("setiembre 2026");
@@ -161,7 +161,7 @@ describe("R-21 · la alerta al entrar", () => {
   it("QA 08e: el comprador (sin resumen) toma el «(n)» del total de la lista GET /api/compras/llegadas", () => {
     expect(conteoPorCerrarDeLista(datos)).toBe(3);
     // Manda `totales_todos` (todo «Por cerrar»), no `totales` (que con `?solo=mios` serían solo los suyos).
-    if (datos.estado === "ok") expect(conteoPorCerrarDeLista({ ...datos, totales: { llegadas: 1, embarques: 1, compras: 0, unidades: 300 } })).toBe(3);
+    if (datos.estado === "ok") expect(conteoPorCerrarDeLista({ ...datos, totales: { llegadas: 1, embarques: 1, compras: 0, unidades: 300, unidades_posibles: 0 } })).toBe(3);
     expect(conteoPorCerrarDeLista({ estado: "sin_mes" })).toBeNull();
     expect(conteoPorCerrarDeLista(null)).toBeNull();
     const agr = sinComentarios(fuente("src/app/(app)/compras/agrupadores/agrupadores-panel.tsx"));
@@ -188,7 +188,7 @@ describe("pestaña «Por cerrar» (§5.2): pestaña, URL, filtros y cabecera", (
 
   it("R-2: grupos por embarque y por compra sin embarque, nunca por línea; los totales son los de la alerta", () => {
     expect(datos.grupos.map((g) => g.rotulo)).toEqual(["Embarque 261102", "Compra C-000052 · OC 4512", "Embarque 261101"]);
-    expect(totalesDe(datos.grupos)).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850 });
+    expect(totalesDe(datos.grupos)).toEqual({ llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 });
     expect(datos.grupos.every((g) => g.tipo === "embarque" || g.tipo === "compra")).toBe(true);
   });
 
@@ -233,8 +233,8 @@ describe("pestaña «Por cerrar» (§5.2): pestaña, URL, filtros y cabecera", (
   });
 
   it("textos de lo que no se cierra, de los meses y de los avisos", () => {
-    expect(textoNoVencido({ mes: "2027-01", unidades: 200, paquetes: ["T2"] })).toBe("T2 llega ene-2027: no se cierra");
-    expect(textoNoVencido({ mes: "2027-01", unidades: 200, paquetes: [] })).toBe("200 u llegan ene-2027: no se cierran");
+    expect(textoNoVencido({ mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] })).toBe("T2 llega ene-2027: no se cierra");
+    expect(textoNoVencido({ mes: "2027-01", unidades: 200, posibles: 0, paquetes: [] })).toBe("200 u llegan ene-2027: no se cierran");
     expect(listaMeses(["2026-11", "2026-10", "2026-11"])).toBe("oct-2026 y nov-2026");
     expect(listaMeses(["2026-09", "2026-10", "2026-11"])).toBe("set-2026, oct-2026 y nov-2026");
     expect(avisosLlegada(grupo261102())).toHaveLength(1);
@@ -593,7 +593,7 @@ describe("§5.5 · cómo se ve un cierre en el detalle del embarque y en el hist
   it("un embarque Recibido por un cierre dice «Recibido · Cerrado sin mover stock el …» y su paquete cerrado lleva la insignia", () => {
     const base = embarqueDetalleApi261101();
     const [t1, t2] = base.paquetes;
-    const e: EmbarqueDetalleApi = { ...base, estado: "recibido", cierre, paquetes: [{ ...t1, cierre }, { ...t2, cierre: null }] };
+    const e: EmbarqueDetalleApi = { ...base, estado: "recibido", cierre, paquetes: [{ ...t1, cierre: { ...cierre, quedan_posibles: 0 } }, { ...t2, cierre: null }] };
     const h = html(createElement(DetalleEmbarque, { ...props, embarque: e, rol: "planner" }));
     expect(h).toContain("data-embarque-cerrado");
     expect(h).toMatch(/<strong>Recibido<\/strong> · Cerrado sin mover stock el \d{2}-dic-\d{2} \(P\)/);

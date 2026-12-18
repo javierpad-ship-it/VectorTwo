@@ -166,8 +166,8 @@ const vistaMover = (): VistaMoverOcApi => ({
   destino: { id: E270301, codigo: "270301", nombre: "Contenedor Sur", tipo: "importacion", viaje: "260901", paquete: null, mes: "2027-03" },
   ocs: [{ compra_id: COMPRA_AGR.c101, numero: "C-000101", numero_oc: "4501", rotulo: "OC 4501", proveedor: "Feria Sur", estado: "confirmada", lineas: 2, unidades_mueven: 700, unidades_quedan: 100, quedan_estimadas: true, meses_antes: ["2026-11"], mes_despues: "2027-03", paquetes_antes: ["261101"] }],
   efecto: [
-    { embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", por_ingresar_antes: 700, por_ingresar_despues: 0, por_mes_despues: [], validacion_caduca: true },
-    { embarque_id: E270301, codigo: "270301", por_ingresar_antes: 300, por_ingresar_despues: 1000, por_mes_despues: [{ mes: "2027-03", unidades: 1000 }], validacion_caduca: false },
+    { embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", por_ingresar_antes: 700, por_ingresar_despues: 0, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [], validacion_caduca: true },
+    { embarque_id: E270301, codigo: "270301", por_ingresar_antes: 300, por_ingresar_despues: 1000, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [{ mes: "2027-03", unidades: 1000, posibles: 0 }], validacion_caduca: false },
   ],
 });
 
@@ -194,8 +194,8 @@ const vistaPartirEmbarque = (): VistaPartirApi => ({
   nuevo: { tipo: "embarque", codigo: null, nombre: "Nov-26 · Feria Sur · parte 2", fecha_ingreso: "2027-02-05", ingreso_ajustado_desde: null, mes: "2027-02", ingreso_cd: "2027-02-05", tipo_embarque: "importacion", viaje: "261001" },
   ocs: [{ compra_id: COMPRA_AGR.c101, numero: "C-000101", numero_oc: "4501", rotulo: "OC 4501", proveedor: "Feria Sur", estado: "confirmada", lineas: 1, unidades_mueven: 400, unidades_quedan: 400, quedan_estimadas: true, meses_antes: ["2026-11"], mes_despues: "2027-02", paquetes_antes: [] }],
   efecto: [
-    { embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", por_ingresar_antes: 700, por_ingresar_despues: 300, por_mes_despues: [{ mes: "2026-11", unidades: 300 }], validacion_caduca: false },
-    { embarque_id: null, codigo: null, por_ingresar_antes: 0, por_ingresar_despues: 400, por_mes_despues: [{ mes: "2027-02", unidades: 400 }], validacion_caduca: false },
+    { embarque_id: EMBARQUE_AGR.e261101, codigo: "261101", por_ingresar_antes: 700, por_ingresar_despues: 300, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [{ mes: "2026-11", unidades: 300, posibles: 0 }], validacion_caduca: false },
+    { embarque_id: null, codigo: null, por_ingresar_antes: 0, por_ingresar_despues: 400, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [{ mes: "2027-02", unidades: 400, posibles: 0 }], validacion_caduca: false },
   ],
 });
 

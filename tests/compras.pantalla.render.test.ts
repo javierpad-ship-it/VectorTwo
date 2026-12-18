@@ -122,7 +122,7 @@ describe("avisos de cabecera", () => {
   const { datos } = flujoEjemplo();
 
   it("08e: la alerta de llegadas vencidas empieza con la frase de Javier, da las cifras y enlaza a «Por cerrar»; con 0 o sin resumen no pinta nada", () => {
-    const resumen = { estado: "ok" as const, k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 3, embarques: 2, compras: 1, unidades: 850 };
+    const resumen = { estado: "ok" as const, k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 };
     const h = html(createElement(AvisoLlegadasVencidasVista, { resumen }));
     expect(h).toContain("<strong class=\"block\">Tienes paquetes con fecha de llegada previa al periodo actual sin confirmar.</strong>");
     expect(h).toContain("3 llegadas con ingreso anterior a diciembre 2026 (2 embarques y 1 compra sin embarque · 850 u)");

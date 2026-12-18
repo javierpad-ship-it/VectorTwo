@@ -65,7 +65,7 @@ const P = (op: Partial<ParametrosAgrupadores> = {}): ParametrosAgrupadores => ({
 const e1 = embarque();
 const e2 = embarque(
   { id: EMBARQUE_AGR.e261201, codigo: "261102", nombre: "Contenedor Norte", proveedores: [{ id: "p-n", nombre: "Proveedor Norte" }], responsable_efectivo: null, periodo_llegada: "2027-03" },
-  { por_ingresar: 12400, asignadas: 15000, por_mes: [{ mes: "2027-03", unidades: 10000, paquetes: [] }, { mes: "2027-04", unidades: 2400, paquetes: ["T2"] }], primer_mes: "2027-03", estado: "retrasado", en_cd_desde: "2026-03-12", ocs: ["OC-77"] },
+  { por_ingresar: 12400, asignadas: 15000, por_mes: [{ mes: "2027-03", unidades: 10000, posibles: 0, paquetes: [] }, { mes: "2027-04", unidades: 2400, posibles: 0, paquetes: ["T2"] }], primer_mes: "2027-03", estado: "retrasado", en_cd_desde: "2026-03-12", ocs: ["OC-77"] },
 );
 const vacio = embarque({ id: EMBARQUE_AGR.e270301, codigo: "270301", nombre: "Planificado vacío", periodo_llegada: "2027-05" }, { por_ingresar: 0, asignadas: 0, por_mes: [], por_marca: [], primer_mes: null, estado: "sin_pendientes", ocs: [] });
 const cancelado = embarque({ id: EMBARQUE_AGR.l261102, codigo: "261199", nombre: "Cancelado", estado: "cancelado", periodo_llegada: "2026-10" }, { por_ingresar: 0, estado: "cancelado", por_mes: [], ocs: [] });
@@ -95,7 +95,7 @@ describe("filtros de las tarjetas (§5.1)", () => {
     expect(conteosPendiente(lista, P({ mesIngreso: "2027-03" }), PERFIL_AGR.c1, false)).toEqual({ con: 1, sin: 0, cancelados: 0, todos: 1 });
     // Ni la llegada del vacío (may-2027) ni la del cancelado (oct-2026): solo meses con unidades por ingresar.
     expect(opcionesMesIngreso(lista, null)).toEqual(["2026-11", "2027-03", "2027-04"]);
-    expect(opcionesMesIngreso([{ ...cancelado, ingreso: { ...cancelado.ingreso, por_mes: [{ mes: "2026-10", unidades: 5, paquetes: [] }] } }], null)).toEqual([]);
+    expect(opcionesMesIngreso([{ ...cancelado, ingreso: { ...cancelado.ingreso, por_mes: [{ mes: "2026-10", unidades: 5, posibles: 0, paquetes: [] }] } }], null)).toEqual([]);
     expect(opcionesMesIngreso([e1], "2028-01")).toEqual(["2026-11", "2028-01"]);
   });
 
@@ -142,7 +142,7 @@ describe("cabecera y textos de la tarjeta", () => {
     expect(textoPorIngresar(e2.ingreso)).toEqual({ cifra: "12,400 u", de: "de 15,000" });
     expect(textoPorIngresar(e1.ingreso)).toEqual({ cifra: "300 u", de: null });
     expect(desgloseMes(e2.ingreso)).toEqual(["mar-2027 · 10,000 u", "abr-2027 · 2,400 u (paquete T2)"]);
-    const marcas = ingreso({ por_marca: [{ etiqueta: "ALFA", unidades: 500 }, { etiqueta: "BETA", unidades: 400 }, { etiqueta: "GAMA", unidades: 300 }, { etiqueta: "DELTA", unidades: 200 }, { etiqueta: "Otras", unidades: 100 }] });
+    const marcas = ingreso({ por_marca: [{ etiqueta: "ALFA", unidades: 500, posibles: 0 }, { etiqueta: "BETA", unidades: 400, posibles: 0 }, { etiqueta: "GAMA", unidades: 300, posibles: 0 }, { etiqueta: "DELTA", unidades: 200, posibles: 0 }, { etiqueta: "Otras", unidades: 100, posibles: 0 }] });
     expect(desgloseMarca(marcas)).toEqual(["ALFA · 500 u", "BETA · 400 u", "GAMA · 300 u", "otras 300 u"]);
     expect(textoBorrador(ingreso({ borrador: 2000 }))).toBe("+ 2,000 u sin OC emitida (no cuentan)");
     expect(textoBorrador(ingreso())).toBeNull();

@@ -52,6 +52,34 @@ describe("C-7 · llegadas por mes y por serie", () => {
   });
 });
 
+describe("08o · R-12: Inicio avisa una vez por unidad las posibles vencidas (embarque → «Por cerrar»; suelta → Registro)", () => {
+  it("100 u asignadas a 261101 y 50 sueltas: el aviso de embarques dice 100 con ENLACE_POR_CERRAR, el de Registro 50; suman llegadas_vencidas.posibles", () => {
+    const enEmbarque = { ...cand(G.A, "2026-10", 100, "borrador"), en_embarque: 100 };
+    const suelta = cand(G.A, "2026-09", 50, "borrador");
+    const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas: [enEmbarque, suelta] } }));
+    const e = api.avisos.find((a) => a.codigo === "vencidas_posibles_en_embarques");
+    const r = api.avisos.find((a) => a.codigo === "vencidas_posibles_al_primer_mes");
+    expect([e?.unidades, e?.enlace]).toEqual([100, ENLACE_POR_CERRAR]);
+    expect(e?.texto).toBe("100 u de compras sin OC emitida en embarques tenían que llegar en meses ya cerrados: reprográmalas en Por cerrar.");
+    expect([r?.unidades, r?.enlace]).toEqual([50, ENLACE_REGISTRO]);
+    const a = api.lineas.find((l) => l.lamina_id === "a");
+    expect(a?.llegadas_vencidas.posibles).toBe(150);
+    expect((e?.unidades ?? 0) + (r?.unidades ?? 0)).toBe(a?.llegadas_vencidas.posibles);
+  });
+
+  it("todo en embarques: sin aviso de Registro; `en_embarque` nunca pasa del pendiente; una firme con en_embarque no cuenta aquí", () => {
+    const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas: [{ ...cand(G.A, "2026-10", 80, "borrador"), en_embarque: 500 }, { ...cand(G.A, "2026-10", 30), en_embarque: 30 }] } }));
+    expect(api.avisos.find((a) => a.codigo === "vencidas_posibles_al_primer_mes")).toBeUndefined();
+    expect(api.avisos.find((a) => a.codigo === "vencidas_posibles_en_embarques")?.unidades).toBe(80);
+    expect(api.avisos.find((a) => a.codigo === "vencidas_firmes_al_primer_mes")?.unidades).toBe(30);
+  });
+
+  it("una posible NO vencida asignada a un embarque no avisa", () => {
+    const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas: [{ ...cand(G.A, "2027-01", 80, "borrador"), en_embarque: 80 }] } }));
+    expect(api.avisos.some((a) => a.codigo === "vencidas_posibles_en_embarques" || a.codigo === "vencidas_posibles_al_primer_mes")).toBe(false);
+  });
+});
+
 describe("C-11 · cuadres de stock y de llegadas, por serie", () => {
   it("Σ stock_ini + stock sin lámina (incluido OTROS) + sin_clave = stock del contexto; llegadas de la grilla + sin lámina + fuera = pendiente + recepciones > k'", () => {
     const otros = lamina({ id: "otros", titulo: "Otros", genero_id: GEN.OTROS, gml: [G.OTROS], estado: "pendiente", aprobacion: null, claudio: { cierre: 0, siguiente: 0 } });

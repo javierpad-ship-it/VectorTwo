@@ -131,8 +131,9 @@ describe("planMoverOc (§3.5; casos M de §5.1)", () => {
     expect(avisos(r)).not.toContain("origen_sin_pendiente");
     expect(detalleDe(r, "validacion_caduca")).toEqual(["La validación de 270101 contra Por recibir quedará desactualizada."]);
     expect(r.vista.efecto).toEqual([
-      { embarque_id: E.e270101, codigo: "270101", por_ingresar_antes: 1800, por_ingresar_despues: 200, por_mes_despues: [{ mes: "2027-01", unidades: 200 }], validacion_caduca: true },
-      { embarque_id: E.e270201, codigo: "270201", por_ingresar_antes: 300, por_ingresar_despues: 1900, por_mes_despues: [{ mes: "2027-02", unidades: 1900 }], validacion_caduca: false },
+      // 08o (§4.3): el efecto suma lo sin OC emitida (C-000204, borrador, 120 u en ene en 270101) aparte del firme.
+      { embarque_id: E.e270101, codigo: "270101", por_ingresar_antes: 1800, por_ingresar_despues: 200, posibles_antes: 120, posibles_despues: 120, por_mes_despues: [{ mes: "2027-01", unidades: 200, posibles: 120 }], validacion_caduca: true },
+      { embarque_id: E.e270201, codigo: "270201", por_ingresar_antes: 300, por_ingresar_despues: 1900, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [{ mes: "2027-02", unidades: 1900, posibles: 0 }], validacion_caduca: false },
     ]);
     expect(r.vista.ocs).toEqual([
       expect.objectContaining({ compra_id: COMPRA_M.c201, rotulo: "OC 4501", numero_oc: "4501", proveedor: "Proveedor Norte", lineas: 2, unidades_mueven: 1600, unidades_quedan: 0, meses_antes: ["2027-01"], mes_despues: "2027-02", paquetes_antes: ["P270101"] }),
@@ -174,8 +175,9 @@ describe("planMoverOc (§3.5; casos M de §5.1)", () => {
     const r = ok(moverOc({ compras: [COMPRA_M.c204] }));
     expect(r.vista.ocs[0]).toMatchObject({ rotulo: "C-000204", numero_oc: null, estado: "borrador", unidades_mueven: 120 });
     expect(r.aplicable.resumen.startsWith("C-000204 (120 u)")).toBe(true);
-    // El borrador no cuenta en «por ingresar» de la tarjeta.
-    expect(r.vista.efecto[1]).toMatchObject({ por_ingresar_antes: 300, por_ingresar_despues: 300 });
+    // El borrador no cuenta en «por ingresar» (firme) de la tarjeta; 08o (R-14): sí en `posibles_*` (0 → 120 en el destino, 120 → 0 en el origen).
+    expect(r.vista.efecto[1]).toMatchObject({ por_ingresar_antes: 300, por_ingresar_despues: 300, posibles_antes: 0, posibles_despues: 120 });
+    expect(r.vista.efecto[0]).toMatchObject({ posibles_antes: 120, posibles_despues: 0 });
   });
 
   it("M5 · destino cancelado o recibido: `embarque_no_editable` con el texto completo", () => {
@@ -291,9 +293,12 @@ describe("planPartir · mismo contenedor (modo paquete)", () => {
         codigo: "270101",
         por_ingresar_antes: 1800,
         por_ingresar_despues: 1800,
+        // 08o: C-000204 (borrador, 120 u en ene) va aparte, como sin OC emitida.
+        posibles_antes: 120,
+        posibles_despues: 120,
         por_mes_despues: [
-          { mes: "2027-01", unidades: 1150 },
-          { mes: "2027-03", unidades: 650 },
+          { mes: "2027-01", unidades: 1150, posibles: 120 },
+          { mes: "2027-03", unidades: 650, posibles: 0 },
         ],
         validacion_caduca: true,
       },
@@ -445,7 +450,7 @@ describe("planPartir · otro contenedor (modo embarque)", () => {
     expect(r.vista.nuevo).toEqual({ tipo: "embarque", codigo: null, nombre: "Contenedor Norte · parte 2", fecha_ingreso: "2027-02-05", ingreso_ajustado_desde: null, mes: "2027-02", ingreso_cd: "2027-02-05", tipo_embarque: "importacion", viaje: "261001" });
     expect(r.vista.efecto).toEqual([
       expect.objectContaining({ embarque_id: E.e270101, por_ingresar_antes: 1800, por_ingresar_despues: 1500 }),
-      { embarque_id: null, codigo: null, por_ingresar_antes: 0, por_ingresar_despues: 300, por_mes_despues: [{ mes: "2027-02", unidades: 300 }], validacion_caduca: false },
+      { embarque_id: null, codigo: null, por_ingresar_antes: 0, por_ingresar_despues: 300, posibles_antes: 0, posibles_despues: 0, por_mes_despues: [{ mes: "2027-02", unidades: 300, posibles: 0 }], validacion_caduca: false },
     ]);
     expect(r.planFuncion.modo).toBe("embarque");
     expect(r.planFuncion.nuevo).toEqual({ nombre: "Contenedor Norte · parte 2", responsable_id: null, referencia_logistica: null, puerto_embarque: null, nota: null, fecha_llegada_estimada: "2027-02-05" });

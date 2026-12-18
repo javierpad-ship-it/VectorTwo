@@ -30,14 +30,15 @@ export type ValidacionEmbarqueDb = Tables<"compra_embarque_validaciones">;
 /** Un cierre sin mover stock (08e, `compra_cierres_llegada`). */
 export type CierreLlegadaDb = Tables<"compra_cierres_llegada">;
 
-const COLUMNAS_COMPRA = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, viaje_id, numero_oc" as const;
+// 08o: `etapa` para nombrar la etapa de las compras sin OC emitida en las tarjetas y en «Por cerrar» (nunca para las cifras).
+const COLUMNAS_COMPRA = "id, numero, proveedor_id, origen, estado, fecha_compra, moneda, cancelada_at, revision, viaje_id, numero_oc, etapa" as const;
 const COLUMNAS_LINEA =
   "id, compra_id, tipo, genero_mundo_linea_id, equivalencia_id, marca_id, agrupacion_marca_id, tallas, unidades, unidades_recibidas, unidades_canceladas, costo_unitario, destino, tienda_id, alcance, activo, clave_importacion" as const;
 const COLUMNAS_ENTREGA = "id, linea_id, periodo, unidades, origen" as const;
 const COLUMNAS_RECEPCION = "id, linea_id, recibida_periodo, unidades, fecha_recepcion, origen, asignacion_id, entrega_id, cierre_id" as const;
 const COLUMNAS_PERFIL = "id, nombre, email, rol, activo" as const;
 
-export type CompraLigeraDb = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "viaje_id" | "numero_oc">;
+export type CompraLigeraDb = Pick<Tables<"compras">, "id" | "numero" | "proveedor_id" | "origen" | "estado" | "fecha_compra" | "moneda" | "cancelada_at" | "revision" | "viaje_id" | "numero_oc" | "etapa">;
 export type LineaLigeraDb = Pick<
   Tables<"compra_lineas">,
   | "id"

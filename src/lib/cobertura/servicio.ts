@@ -436,7 +436,7 @@ async function calcular(d: Db, huella: HuellaBaseJson, kPrima: string, t: Tiempo
   );
   const candidatas: CandidataCobertura[] = [...s.candidatasPorGml.values()]
     .flat()
-    .map((c) => ({ gml_id: c.gml_id, periodo: c.periodo, vencida: c.vencida, pendiente: c.pendiente, estado_compra: c.estado_compra, agrupacion_marca_id: c.agrupacion_marca_id }));
+    .map((c) => ({ gml_id: c.gml_id, periodo: c.periodo, vencida: c.vencida, pendiente: c.pendiente, estado_compra: c.estado_compra, agrupacion_marca_id: c.agrupacion_marca_id, en_embarque: c.en_embarque ?? 0 }));
   const recepciones: RecepcionCobertura[] = [...s.recepcionesPorGml.values()].flat().map((r) => ({ gml_id: r.gml_id, periodo: r.periodo, unidades: r.unidades, agrupacion_marca_id: r.agrupacion_marca_id }));
   const ordenGenero = new Map([...ctx.generos.keys()].map((id, i) => [id, i]));
 

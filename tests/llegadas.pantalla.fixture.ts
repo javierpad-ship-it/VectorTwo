@@ -45,8 +45,8 @@ export const embarque261101 = (): EmbarqueApi => ({
     por_ingresar: 500,
     asignadas: 500,
     por_mes: [
-      { mes: "2026-11", unidades: 300, paquetes: ["T1"] },
-      { mes: "2027-01", unidades: 200, paquetes: ["T2"] },
+      { mes: "2026-11", unidades: 300, posibles: 0, paquetes: ["T1"] },
+      { mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] },
     ],
     primer_mes: "2026-11",
     estado: "ingreso_vencido",
@@ -66,7 +66,7 @@ export const embarque261102 = (): EmbarqueApi => ({
   periodo_llegada: "2026-10",
   proveedores: [{ id: "p-norte", nombre: "Proveedor Norte" }],
   responsable_efectivo: null,
-  ingreso: { ...base.ingreso, por_ingresar: 250, asignadas: 400, por_mes: [{ mes: "2026-10", unidades: 250, paquetes: [] }], primer_mes: "2026-10", estado: "ingreso_vencido", ocs: ["4502"] },
+  ingreso: { ...base.ingreso, por_ingresar: 250, asignadas: 400, por_mes: [{ mes: "2026-10", unidades: 250, posibles: 0, paquetes: [] }], primer_mes: "2026-10", estado: "ingreso_vencido", ocs: ["4502"] },
 });
 
 export const grupo261101 = (): GrupoEmbarqueLlegadaApi => ({
@@ -75,14 +75,16 @@ export const grupo261101 = (): GrupoEmbarqueLlegadaApi => ({
   rotulo: "Embarque 261101",
   embarque: embarque261101(),
   vencido: 300,
+  vencido_posibles: 0,
   meses: ["2026-11"],
   paquetes: [
-    { paquete: null, meses: ["2026-11"], vencido: 200, compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 200 }], estimado: false, desalineadas: 0, fija_paquete: null, estado_embarque_despues: null, bloqueo_cierre: null },
+    { paquete: null, meses: ["2026-11"], vencido: 200, vencido_posibles: 0, compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 200, sin_oc: false, etapa: "oc_emitida" }], estimado: false, desalineadas: 0, fija_paquete: null, estado_embarque_despues: null, bloqueo_cierre: null },
     {
       paquete: { id: ID_LLEGADAS.t1, codigo: "T1", nombre: "Bolsos", ingreso_propio: false, fecha_ingreso: null },
       meses: ["2026-11"],
       vencido: 100,
-      compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 100 }],
+      vencido_posibles: 0,
+      compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 100, sin_oc: false, etapa: "oc_emitida" }],
       estimado: false,
       desalineadas: 0,
       fija_paquete: "2026-11-20",
@@ -90,8 +92,8 @@ export const grupo261101 = (): GrupoEmbarqueLlegadaApi => ({
       bloqueo_cierre: null,
     },
   ],
-  no_vencido: [{ mes: "2027-01", unidades: 200, paquetes: ["T2"] }],
-  compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 300 }],
+  no_vencido: [{ mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] }],
+  compras: [{ id: ID_LLEGADAS.c31, numero: "C-000031", numero_oc: "4501", proveedor: "Proveedor Norte", unidades: 300, sin_oc: false, etapa: "oc_emitida" }],
   estimado: false,
   borradores_excluidos: 1,
   desalineadas: 0,
@@ -105,10 +107,11 @@ export const grupo261102 = (): GrupoEmbarqueLlegadaApi => ({
   rotulo: "Embarque 261102",
   embarque: embarque261102(),
   vencido: 250,
+  vencido_posibles: 0,
   meses: ["2026-10"],
-  paquetes: [{ paquete: null, meses: ["2026-10"], vencido: 250, compras: [{ id: ID_LLEGADAS.c40, numero: "C-000040", numero_oc: "4502", proveedor: "Proveedor Norte", unidades: 250 }], estimado: true, desalineadas: 0, fija_paquete: null, estado_embarque_despues: "recibido", bloqueo_cierre: null }],
+  paquetes: [{ paquete: null, meses: ["2026-10"], vencido: 250, vencido_posibles: 0, compras: [{ id: ID_LLEGADAS.c40, numero: "C-000040", numero_oc: "4502", proveedor: "Proveedor Norte", unidades: 250, sin_oc: false, etapa: "oc_emitida" }], estimado: true, desalineadas: 0, fija_paquete: null, estado_embarque_despues: "recibido", bloqueo_cierre: null }],
   no_vencido: [],
-  compras: [{ id: ID_LLEGADAS.c40, numero: "C-000040", numero_oc: "4502", proveedor: "Proveedor Norte", unidades: 250 }],
+  compras: [{ id: ID_LLEGADAS.c40, numero: "C-000040", numero_oc: "4502", proveedor: "Proveedor Norte", unidades: 250, sin_oc: false, etapa: "oc_emitida" }],
   estimado: true,
   borradores_excluidos: 0,
   desalineadas: 0,
@@ -182,8 +185,8 @@ export const llegadasEjemplo = (): Extract<LlegadasApi, { estado: "ok" }> => ({
   periodo_actual: "2026-12",
   grupos: [grupo261102(), grupoC52(), grupo261101()],
   vacios: [vacio260301()],
-  totales: { llegadas: 3, embarques: 2, compras: 1, unidades: 850 },
-  totales_todos: { llegadas: 3, embarques: 2, compras: 1, unidades: 850 },
+  totales: { llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 },
+  totales_todos: { llegadas: 3, embarques: 2, compras: 1, unidades: 850, unidades_posibles: 0 },
   cierres_recientes: [cierreVigente(), cierreDeshecho()],
   cierres_truncado: false,
 });
@@ -195,7 +198,7 @@ export const vistaCerrarBloque = (): VistaCerrarLlegadasApi => ({
   texto: "Cerrar 3 llegadas · 850 u sin mover stock.",
   grupos: [
     { tipo: "embarque", objeto_id: ID_LLEGADAS.e261102, rotulo: "Embarque 261102", unidades: 250, meses: ["2026-10"], compras: [], no_vencido: [], borradores_excluidos: 0, estimado: true, estado_embarque: "planificado", estado_embarque_despues: "recibido", aviso_estado: null, fija_paquete: null },
-    { tipo: "embarque", objeto_id: ID_LLEGADAS.e261101, rotulo: "Embarque 261101", unidades: 300, meses: ["2026-11"], compras: [], no_vencido: [{ mes: "2027-01", unidades: 200, paquetes: ["T2"] }], borradores_excluidos: 1, estimado: false, estado_embarque: "en_transito", estado_embarque_despues: null, aviso_estado: null, fija_paquete: null },
+    { tipo: "embarque", objeto_id: ID_LLEGADAS.e261101, rotulo: "Embarque 261101", unidades: 300, meses: ["2026-11"], compras: [], no_vencido: [{ mes: "2027-01", unidades: 200, posibles: 0, paquetes: ["T2"] }], borradores_excluidos: 1, estimado: false, estado_embarque: "en_transito", estado_embarque_despues: null, aviso_estado: null, fija_paquete: null },
     { tipo: "compra", objeto_id: ID_LLEGADAS.c52, rotulo: "Compra C-000052 · OC 4512", unidades: 300, meses: ["2026-10", "2026-11"], compras: [], no_vencido: [], borradores_excluidos: 0, estimado: false, estado_embarque: null, estado_embarque_despues: null, aviso_estado: null, fija_paquete: null },
   ],
 });

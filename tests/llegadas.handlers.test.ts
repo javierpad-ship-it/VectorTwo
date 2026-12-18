@@ -141,7 +141,7 @@ describe("GET /api/compras/llegadas (08e §4.2): lo vencido por grupos", () => {
     const d = await lista();
     expect(d.k_prima).toBe("2026-11");
     expect(d.periodo_actual).toBe("2026-12");
-    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700, unidades_posibles: 0 });
     const e = grupoEmbarque(d, E.e261101);
     expect(e).toMatchObject({ rotulo: "Embarque 261101", vencido: 300, meses: ["2026-11"], estimado: false, borradores_excluidos: 0, desalineadas: 0, estado_embarque_despues: "recibido" });
     expect(e?.paquetes).toEqual([
@@ -165,7 +165,7 @@ describe("GET /api/compras/llegadas (08e §4.2): lo vencido por grupos", () => {
     vi.setSystemTime(new Date("2026-11-15T15:00:00.000Z"));
     const d = await lista();
     expect(d.k_prima).toBe("2026-10");
-    expect(d.totales).toEqual({ llegadas: 0, embarques: 0, compras: 0, unidades: 0 });
+    expect(d.totales).toEqual({ llegadas: 0, embarques: 0, compras: 0, unidades: 0, unidades_posibles: 0 });
   });
 
   it("el comprador también la lee (decisión 28); ?solo=mios deja los embarques de su responsable efectivo y conserva las compras sin embarque", async () => {
@@ -176,7 +176,7 @@ describe("GET /api/compras/llegadas (08e §4.2): lo vencido por grupos", () => {
     expect(grupoEmbarque(todo, E.e261101)?.embarque.responsable_efectivo?.perfil_id).toBe(PERFIL_AGR.c1);
     const mios = await lista("?solo=mios");
     expect(mios.grupos.map((g) => [g.tipo, g.id]).sort()).toEqual([["compra", COMPRA_AGR.c102], ["embarque", E.e261101]]);
-    expect(mios.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect(mios.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700, unidades_posibles: 0 });
     entrarComo("pl");
     // El planner no es responsable de 261101: le queda solo la compra sin embarque.
     expect((await lista("?solo=mios")).grupos.map((g) => [g.tipo, g.id])).toEqual([["compra", COMPRA_AGR.c102]]);
@@ -193,7 +193,7 @@ describe("GET /api/compras/llegadas/resumen (08e §5.1): la alerta", () => {
   it("cuenta lo mismo que la lista (2 llegadas, 700 u)", async () => {
     const r = await resumenRuta();
     expect(r.status).toBe(200);
-    expect((await leer<ResumenLlegadasApi>(r)).data).toEqual({ estado: "ok", k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect((await leer<ResumenLlegadasApi>(r)).data).toEqual({ estado: "ok", k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 2, embarques: 1, compras: 1, unidades: 700, unidades_posibles: 0 });
   });
 
   it("nunca 5xx: sin mes o con la lectura caída → 200 no_disponible", async () => {
@@ -318,7 +318,7 @@ describe("POST /api/compras/llegadas/cerrar (08e §3.4)", () => {
     fila("compras", COMPRA_AGR.c102)!.fecha_compra = "2026-12-01";
     const d = await lista();
     // Sigue vencida (cuenta en la lista y en la alerta), con el aviso y la compra para enlazar.
-    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700, unidades_posibles: 0 });
     expect(grupoCompra(d, COMPRA_AGR.c102)?.bloqueo_cierre).toEqual({
       motivo: "fecha_compra_posterior",
       texto: "La compra C-000102 tiene fecha 01-dic-2026, posterior al mes en que llegó (nov-2026): corrige la fecha de compra (Registro › compra › Editar cabecera) y vuelve a cerrar.",
@@ -549,10 +549,10 @@ describe("08e, hallazgos de QA: «Sin embarque» = «Por cerrar», conteo para e
   it("G: el conteo de la pestaña va en `totales_todos` (sin ?solo=mios), aunque se filtren los embarques", async () => {
     entrarComo("c1");
     const todo = await lista();
-    expect(todo.totales_todos).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700 });
+    expect(todo.totales_todos).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 700, unidades_posibles: 0 });
     entrarComo("pl");
     const mios = await lista("?solo=mios");
-    expect(mios.totales).toEqual({ llegadas: 1, embarques: 0, compras: 1, unidades: 400 });
+    expect(mios.totales).toEqual({ llegadas: 1, embarques: 0, compras: 1, unidades: 400, unidades_posibles: 0 });
     expect(mios.totales_todos).toEqual(todo.totales_todos);
   });
 
@@ -614,7 +614,8 @@ describe("08e §5.5: el detalle del embarque trae el cierre vigente del embarque
     const e = await detalle(E.e261101);
     expect(e.estado).toBe("recibido");
     expect(e.cierre).toEqual({ at, por: { perfil_id: PERFIL_AGR.pl, nombre: "Planner PL" } });
-    expect(e.paquetes.find((p) => p.id === PAQUETE_AGR.p261101)?.cierre).toEqual({ at, por: { perfil_id: PERFIL_AGR.pl, nombre: "Planner PL" } });
+    // 08o: el cierre del paquete dice además lo sin OC emitida que le queda (aquí nada).
+    expect(e.paquetes.find((p) => p.id === PAQUETE_AGR.p261101)?.cierre).toEqual({ at, por: { perfil_id: PERFIL_AGR.pl, nombre: "Planner PL" }, quedan_posibles: 0 });
     // El otro paquete (sin asignaciones) no recibió nada de ese cierre.
     expect(e.paquetes.filter((p) => p.id !== PAQUETE_AGR.p261101).every((p) => p.cierre === null)).toBe(true);
     expect((await deshacer(cierreId, { motivo: "Se cerró por error" })).status).toBe(200);
@@ -681,5 +682,61 @@ describe("08h · POST /api/compras/llegadas/reprogramar con entregas: modo previ
     expect(vencida.status).toBe(409);
     expect((await leer(vencida)).codigo).toBe("sigue_vencida");
     expect(escriturasAgr()).toEqual([]);
+  });
+});
+
+// ─── 08o: las compras sin OC emitida en «Por cerrar» (R-5, R-6 y R-8 por la API) ───
+
+describe("08o: un embarque solo con una compra sin OC emitida vencida (C-000101 en aprobación JPA, OC 4530)", () => {
+  const sinOc = () => {
+    const c = fila("compras", COMPRA_AGR.c101)!;
+    c.estado = "borrador";
+    c.etapa = "aprobacion_jpa";
+    c.numero_oc = "4530";
+  };
+  const TEXTO = "La compra C-000101 está por aprobar: si llegó, completa la aprobación, emite la OC y vuelve a cerrar; si no llegó, reprográmala.";
+
+  it("R-5: la lista y la alerta lo traen, con el firme y lo sin OC emitida separados y el bloqueo sin_oc_vencido", async () => {
+    sinOc();
+    const d = await lista();
+    expect(d.totales).toEqual({ llegadas: 2, embarques: 1, compras: 1, unidades: 400, unidades_posibles: 300 });
+    const g = grupoEmbarque(d, E.e261101);
+    expect(g).toMatchObject({ vencido: 0, vencido_posibles: 300, borradores_excluidos: 1, estado_embarque_despues: null });
+    expect(g?.compras).toEqual([expect.objectContaining({ numero: "C-000101", numero_oc: "4530", unidades: 300, sin_oc: true, etapa: "aprobacion_jpa" })]);
+    expect(g?.bloqueo_cierre).toEqual({ motivo: "sin_oc_vencido", texto: TEXTO, compras: [expect.objectContaining({ id: COMPRA_AGR.c101, numero: "C-000101", mes_llegada: "2026-11" })] });
+    expect(g?.paquetes).toEqual([expect.objectContaining({ vencido: 0, vencido_posibles: 300, bloqueo_cierre: expect.objectContaining({ motivo: "sin_oc_vencido", texto: TEXTO }) })]);
+    // La tarjeta de 08f dice «Ingreso vencido» (si y solo si está en la lista).
+    expect(g?.embarque.ingreso).toMatchObject({ estado: "ingreso_vencido", por_ingresar: 0, borrador: 300 });
+    const r = await resumenRuta();
+    expect((await leer<ResumenLlegadasApi>(r)).data).toEqual({ estado: "ok", k_prima: "2026-11", periodo_actual: "2026-12", llegadas: 2, embarques: 1, compras: 1, unidades: 400, unidades_posibles: 300 });
+  });
+
+  it("R-6: cerrar (vista previa o confirmar) → 409 sin_oc_vencido con el texto por etapa, sin llamar a la base", async () => {
+    sinOc();
+    for (const previsualizar of [true, false]) {
+      const r = await cerrar({ grupos: [pedido261101()], k_prima: "2026-11", ...(previsualizar ? {} : { huella_plan: "a".repeat(32) }) }, previsualizar);
+      expect(r.status).toBe(409);
+      const b = await leer(r);
+      expect(b.codigo).toBe("sin_oc_vencido");
+      expect(b.error).toBe(TEXTO);
+    }
+    const paquete = await cerrar({ grupos: [{ tipo: "paquete", paquete_id: PAQUETE_AGR.p261101, revision_embarque: fila("compra_embarques", E.e261101)!.revision }], k_prima: "2026-11" }, true);
+    expect(paquete.status).toBe(409);
+    expect((await leer(paquete)).codigo).toBe("sin_oc_vencido");
+    expect(llamadasRpc("cerrar_llegadas")).toEqual([]);
+    expect(escriturasAgr()).toEqual([]);
+  });
+
+  it("R-8: reprogramar el embarque a dic mueve lo sin OC emitida (unidades 300) y sale de la lista", async () => {
+    sinOc();
+    const cuerpo = { tipo: "embarque", embarque_id: E.e261101, revision: fila("compra_embarques", E.e261101)!.revision, fecha_ingreso_stock: "2026-12-05", motivo: "No llegó: sigue en aprobación", causa: "produccion", k_prima: "2026-11" };
+    const v = await reprogramar(cuerpo, true);
+    expect(v.status).toBe(200);
+    const vista = (await leer<{ huella_plan: string }>(v)).data;
+    const r = await reprogramar({ ...cuerpo, huella_plan: vista.huella_plan });
+    expect(r.status).toBe(200);
+    expect((await leer<RespuestaReprogramarLlegadaApi>(r)).data).toEqual({ tipo: "embarque", objeto_id: E.e261101, desde: ["2026-11"], hacia: "2026-12", unidades: 300 });
+    expect(llamadasRpc("aplicar_movimiento_agrupador")).toHaveLength(1);
+    expect(grupoEmbarque(await lista(), E.e261101)).toBeUndefined();
   });
 });
