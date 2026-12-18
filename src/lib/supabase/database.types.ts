@@ -15,6 +15,13 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados el 2026-12-18 con la 0064 (M8 08n, autoria de las marcas; marcador `08N1`), APLICADA en `Vector2` (vector-two) el
+ * 2026-12-18 con `execute_sql` (poscondiciones de la migracion pasaron; registro en `migraciones_aplicadas`; 536 marcas, ninguna fila
+ * tocada). El bloque lo escribio a mano `datos` al aplicarla. Agrega 3 columnas nulas, sin default, a `marcas`: `origen` (check
+ * maestros | carga_venta | importador_compras), `perfil_id` (FK `marcas_perfil_id_fkey` a `perfiles`, on delete set null, en
+ * `Relationships`) y `usuario_nombre` (1..120): `string | null` en Row, opcionales en Insert y Update. Ninguna funcion cambia. Lo
+ * comprueba `tests/integracion/deriva-tipos.int.test.ts` contra la base local migrada con la 0064.
+ *
  * Actualizados el 2026-12-17 con la 0063 (M8 08l2, Necesidades por temporada; marcador `08L2`), APLICADA en `Vector2` (vector-two) el
  * 2026-12-17 con `execute_sql` (poscondiciones de la migracion pasaron; md5 de `prosrc` igual al del repo; registro en
  * `migraciones_aplicadas`). El bloque lo escribio a mano `datos` antes de aplicarla. Agrega 3 columnas a `necesidades_parametros`:
@@ -3830,9 +3837,12 @@ export type Database = {
           modalidad_tratamiento: string | null;
           nombre: string;
           nota_tratamiento: string | null;
+          origen: string | null;
+          perfil_id: string | null;
           resto_al_barrer: boolean;
           tratamiento_especial: boolean;
           updated_at: string;
+          usuario_nombre: string | null;
         };
         Insert: {
           activo?: boolean;
@@ -3844,9 +3854,12 @@ export type Database = {
           modalidad_tratamiento?: string | null;
           nombre: string;
           nota_tratamiento?: string | null;
+          origen?: string | null;
+          perfil_id?: string | null;
           resto_al_barrer?: boolean;
           tratamiento_especial?: boolean;
           updated_at?: string;
+          usuario_nombre?: string | null;
         };
         Update: {
           activo?: boolean;
@@ -3858,9 +3871,12 @@ export type Database = {
           modalidad_tratamiento?: string | null;
           nombre?: string;
           nota_tratamiento?: string | null;
+          origen?: string | null;
+          perfil_id?: string | null;
           resto_al_barrer?: boolean;
           tratamiento_especial?: boolean;
           updated_at?: string;
+          usuario_nombre?: string | null;
         };
         Relationships: [
           {
@@ -3883,6 +3899,13 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "marcas_unidad";
             referencedColumns: ["marca_id"];
+          },
+          {
+            foreignKeyName: "marcas_perfil_id_fkey";
+            columns: ["perfil_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
           },
         ];
       };

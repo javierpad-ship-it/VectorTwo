@@ -21,6 +21,9 @@ const leidas = (): MarcaLeida[] =>
       activo: m.activo,
       created_at: "",
       updated_at: "",
+      origen: null,
+      perfil_id: null,
+      usuario_nombre: null,
       agrupacion_marca: { id: a.id, codigo: a.nombre, nombre: a.nombre, orden: a.orden ?? 0, activo: a.activo },
     };
   });
