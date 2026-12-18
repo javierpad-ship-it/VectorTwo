@@ -48,8 +48,10 @@ import {
   subtituloTarjeta,
   TEXTO_INSIGNIA_SIN_OC,
   TEXTO_LEYENDA_SIN_OC,
+  TEXTO_INGRESO_PENDIENTE_SIN_OC,
   TEXTO_NADA_QUE_VALIDAR,
   textoConfirmarValidacion,
+  textoEstadoTarjeta,
   textoPorIngresar,
 } from "../src/components/compras/agrupadores/vista-tarjetas";
 import { avisoConEnlace, AvisosCobertura, rotuloEnlace } from "../src/components/inicio/cobertura";
@@ -208,7 +210,7 @@ describe("color (pedido de Javier): lo sin OC emitida en el tono claro del mismo
     expect(TEXTO_INSIGNIA_SIN_OC).toBe("Sin OC emitida");
     expect(h).toContain("todas sin OC emitida");
     expect(h.match(/group-data-\[sin-oc=todo\]:text-tinta/g)!.length).toBeGreaterThanOrEqual(3);
-    expect(h).toContain("ene-2027 · 7,000 u <span class=\"rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">sin OC emitida</span>");
+    expect(h).toContain("ene-2027 · 7,000 u <span class=\"whitespace-nowrap rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">sin OC emitida</span>");
     expect(h).not.toContain("no cuentan");
   });
 
@@ -218,8 +220,8 @@ describe("color (pedido de Javier): lo sin OC emitida en el tono claro del mismo
     expect(h).toMatch(/^<div [^>]*data-color-mes="[1-5]"[^>]*data-sin-oc="parte"/);
     expect(h).not.toContain("data-insignia-sin-oc");
     expect(h).toContain("de ellas 100 sin OC emitida");
-    expect(h).toContain("nov-2026 · 400 u (<span class=\"rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">100 sin OC emitida</span>)");
-    expect(h).toContain("BETA · 100 u <span class=\"rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">sin OC emitida</span>");
+    expect(h).toContain("nov-2026 · 400 u <span class=\"whitespace-nowrap rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">(100 sin OC emitida)</span>");
+    expect(h).toContain("BETA · 100 u <span class=\"whitespace-nowrap rounded bg-mes-claro px-1 text-tinta\" data-parte-sin-oc=\"\">sin OC emitida</span>");
   });
 
   it("sin nada sin OC emitida la tarjeta no cambia (sin `data-sin-oc`); cancelada, tampoco", () => {
@@ -286,6 +288,58 @@ describe("color (pedido de Javier): lo sin OC emitida en el tono claro del mismo
       // Va después de las reglas de cada color (misma especificidad: gana la última).
       expect(CSS.indexOf('[data-sin-oc="todo"] {')).toBeGreaterThan(CSS.indexOf('[data-color-mes="neutro"] {'));
     });
+  });
+});
+
+describe("QA 08o · H1: toda sin OC emitida no dice «(Por recibir)»; la mixta, sí", () => {
+  it("textoEstadoTarjeta: firme 0 y algo sin OC emitida ⇒ «Ingreso pendiente» a secas; mixta y firme ⇒ «Ingreso pendiente (Por recibir)»", () => {
+    expect(TEXTO_INGRESO_PENDIENTE_SIN_OC).toBe("Ingreso pendiente");
+    expect(textoEstadoTarjeta(soloSinOc.ingreso)).toBe("Ingreso pendiente");
+    expect(textoEstadoTarjeta({ ...mixto.ingreso, estado: "ingreso_pendiente" })).toBe("Ingreso pendiente (Por recibir)");
+    expect(textoEstadoTarjeta({ ...firme.ingreso, estado: "ingreso_pendiente" })).toBe("Ingreso pendiente (Por recibir)");
+    // Los otros estados no cambian aunque todo sea sin OC emitida.
+    expect(textoEstadoTarjeta({ ...soloSinOc.ingreso, estado: "ingreso_vencido" })).toBe("Ingreso vencido");
+    expect(textoEstadoTarjeta({ ...soloSinOc.ingreso, estado: "retrasado", en_cd_desde: "2026-03-12" })).toBe("Retrasado · en CD desde 12-mar-26");
+  });
+
+  it("la tarjeta toda sin OC emitida lleva «Ingreso pendiente» junto a la pastilla «Sin OC emitida», sin «(Por recibir)»; la mixta lo conserva", () => {
+    const h = html(createElement(TarjetaEmbarque, { embarque: soloSinOc, href: "/e", hoy: HOY }));
+    expect(h).toMatch(/data-estado-tarjeta="ingreso_pendiente"><span class="[^"]*">Ingreso pendiente<\/span>/);
+    expect(h).not.toContain("(Por recibir)");
+    expect(h).toContain("data-insignia-sin-oc");
+    const m = html(createElement(TarjetaEmbarque, { embarque: { ...mixto, ingreso: { ...mixto.ingreso, estado: "ingreso_pendiente" } }, href: "/e", hoy: HOY }));
+    expect(m).toContain("Ingreso pendiente (Por recibir)");
+  });
+
+  it("el bloque «Por ingresar» del detalle, igual", () => {
+    const det = (ing: IngresoEmbarqueApi): EmbarqueDetalleApi => ({ ...embarqueDetalleApi261101(), ingreso: ing, asignaciones: [], paquetes: [], validaciones: [], cierre: null });
+    const h = html(createElement(PorIngresar, { embarque: det(soloSinOc.ingreso) }));
+    expect(h).toMatch(/data-estado-tarjeta="ingreso_pendiente"><span class="[^"]*">Ingreso pendiente<\/span>/);
+    expect(h).not.toContain("(Por recibir)");
+    expect(html(createElement(PorIngresar, { embarque: det({ ...mixto.ingreso, estado: "ingreso_pendiente" }) }))).toContain("Ingreso pendiente (Por recibir)");
+  });
+});
+
+describe("QA 08o · H2: la pastilla sin OC emitida va en una sola pieza y con el paréntesis pegado", () => {
+  it("tarjeta: «(100 sin OC emitida)» dentro de la pastilla, con `whitespace-nowrap` y sin espacios junto al paréntesis", () => {
+    const h = html(createElement(TarjetaEmbarque, { embarque: mixto, href: "/e", hoy: HOY }));
+    const pastillas = [...h.matchAll(/<span class="([^"]*)" data-parte-sin-oc="">([^<]*)<\/span>/g)];
+    expect(pastillas.length).toBeGreaterThanOrEqual(2);
+    for (const [, clase, texto] of pastillas) {
+      expect(clase.split(" ")).toContain("whitespace-nowrap");
+      expect(texto).not.toMatch(/\(\s|\s\)/);
+    }
+    expect(pastillas.map((p) => p[2])).toContain("(100 sin OC emitida)");
+    // Nada del paréntesis queda fuera de la pastilla.
+    expect(h).not.toContain("(<span");
+    expect(h).not.toContain("</span>)");
+  });
+
+  it("detalle (sin color de mes): el mismo texto, pegado, sin pastilla", () => {
+    const det: EmbarqueDetalleApi = { ...embarqueDetalleApi261101(), ingreso: mixto.ingreso, asignaciones: [], paquetes: [], validaciones: [], cierre: null };
+    const h = html(createElement(PorIngresar, { embarque: det }));
+    expect(h).toContain('<span data-parte-sin-oc="">(100 sin OC emitida)</span>');
+    expect(h).not.toContain("bg-mes-claro");
   });
 });
 

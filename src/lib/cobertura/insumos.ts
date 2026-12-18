@@ -342,6 +342,28 @@ const ESTADOS_APROBADA: readonly EstadoLamina[] = ["aprobada", "aprobada_con_cam
 export const textoPosiblesEnEmbarques = (unidades: number): string =>
   `${u(unidades)} de compras sin OC emitida en embarques tenían que llegar en meses ya cerrados: reprográmalas en Por cerrar.`;
 
+/**
+ * 08o (QA H4): parte `total` en `[parte, total − parte]` en ENTEROS por el método del resto mayor, para que las dos cifras sumen exactamente
+ * `Math.round(total)`. `en_embarque` es proporcional y puede traer decimales: redondear cada aviso por su lado podía dar 1 u de más (50,5 y
+ * 49,5 → 51 + 50 = 101 de 100). Primero el piso de cada una; las unidades que faltan van a la de mayor parte decimal (al empatar, a `parte`).
+ */
+export function repartirEnteros(total: number, parte: number): [number, number] {
+  const t = Math.max(0, Math.round(total));
+  const a = Math.min(Math.max(0, parte), Math.max(0, total));
+  const b = Math.max(0, total - a);
+  let ea = Math.floor(a);
+  let eb = Math.floor(b);
+  let faltan = t - ea - eb;
+  const porResto = a - ea >= b - eb ? ["a", "b"] : ["b", "a"];
+  for (const k of porResto) {
+    if (faltan <= 0) break;
+    if (k === "a") ea += 1;
+    else eb += 1;
+    faltan -= 1;
+  }
+  return [ea, eb];
+}
+
 /** Enlace de las vencidas con OC: Viajes y embarques › Por cerrar (la pantalla lo muestra solo a quien puede cerrar). */
 export const ENLACE_POR_CERRAR = "/compras/agrupadores?pestana=por-cerrar";
 /** Enlace de las vencidas sin OC: el Registro de compras, donde se mueve la fecha esperada. */
@@ -592,8 +614,8 @@ export function armarCobertura(e: EntradaCobertura): { api: CoberturaApi; cuadre
   }
   if (vencidasFirmes > 0) avisos.push({ codigo: "vencidas_firmes_al_primer_mes", texto: `${u(vencidasFirmes)} de compras con OC tenían que llegar en meses ya cerrados y se cuentan en ${primerMes}: ciérralas o reprográmalas.`, unidades: vencidasFirmes, enlace: ENLACE_POR_CERRAR });
   // 08o (§5.4, R-12): un aviso por unidad. Lo sin OC emitida asignado a un embarque se reprograma en «Por cerrar»; lo suelto, en Registro.
-  const posiblesEnEmbarque = Math.min(vencidasPosibles, vencidasPosiblesEnEmbarque);
-  const posiblesSueltas = vencidasPosibles - posiblesEnEmbarque;
+  // QA H4: en enteros por el resto mayor, para que los dos avisos sumen exactamente el total (`en_embarque` puede traer decimales).
+  const [posiblesEnEmbarque, posiblesSueltas] = repartirEnteros(vencidasPosibles, vencidasPosiblesEnEmbarque);
   if (posiblesEnEmbarque > 0)
     avisos.push({ codigo: "vencidas_posibles_en_embarques", texto: textoPosiblesEnEmbarques(posiblesEnEmbarque), unidades: posiblesEnEmbarque, enlace: ENLACE_POR_CERRAR });
   if (posiblesSueltas > 0) avisos.push({ codigo: "vencidas_posibles_al_primer_mes", texto: `${u(posiblesSueltas)} de compras sin OC tenían su llegada esperada en meses ya cerrados y se cuentan en ${primerMes}: mueve la fecha esperada de la compra.`, unidades: posiblesSueltas, enlace: ENLACE_REGISTRO });

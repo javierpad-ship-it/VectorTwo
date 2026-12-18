@@ -176,8 +176,16 @@ export const TONO_ESTADO_TARJETA: Record<EstadoTarjetaEmbarque, TonoTarjeta> = {
   cancelado: "neutro",
 };
 
-/** El texto de la única insignia: «Retrasado · en CD desde 12-mar-26»; el resto, su etiqueta. */
-export function textoEstadoTarjeta(i: Pick<IngresoEmbarqueApi, "estado" | "en_cd_desde">): string {
+/** 08o (QA H1): «Ingreso pendiente» sin «(Por recibir)», para cuando todo lo pendiente es sin OC emitida. */
+export const TEXTO_INGRESO_PENDIENTE_SIN_OC = "Ingreso pendiente";
+
+/**
+ * El texto de la única insignia: «Retrasado · en CD desde 12-mar-26»; el resto, su etiqueta. 08o (QA H1): si es `ingreso_pendiente` y todo
+ * lo pendiente es sin OC emitida (firme 0, `borrador` > 0), «Ingreso pendiente» a secas: lo sin OC emitida no está en «Por recibir». La
+ * mixta conserva «(Por recibir)». Sin `por_ingresar`/`borrador` se lee como firme.
+ */
+export function textoEstadoTarjeta(i: Pick<IngresoEmbarqueApi, "estado" | "en_cd_desde"> & Partial<Pick<IngresoEmbarqueApi, "por_ingresar" | "borrador">>): string {
+  if (i.estado === "ingreso_pendiente" && i.por_ingresar !== undefined && i.borrador !== undefined && todoSinOc({ por_ingresar: i.por_ingresar, borrador: i.borrador })) return TEXTO_INGRESO_PENDIENTE_SIN_OC;
   const base = ETIQUETA_ESTADO_TARJETA[i.estado];
   return i.estado === "retrasado" && i.en_cd_desde ? `${base} · en CD desde ${fechaPantalla(i.en_cd_desde)}` : base;
 }

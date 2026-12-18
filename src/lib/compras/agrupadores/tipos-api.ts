@@ -1318,7 +1318,11 @@ export const ETIQUETA_ACCION_AGRUPADOR_EVENTO: Record<AccionAgrupadorEvento, str
   deshacer_cierre: "Deshizo un cierre sin mover stock",
 };
 
-/** Texto de la insignia de una tarjeta de embarque (08f §5.1). Siempre texto, nunca solo color. «Retrasado» se completa con «· en CD desde …». */
+/**
+ * Texto de la insignia de una tarjeta de embarque (08f §5.1). Siempre texto, nunca solo color. «Retrasado» se completa con «· en CD desde …».
+ * 08o (QA H1): si todo lo pendiente es sin OC emitida, `ingreso_pendiente` dice «Ingreso pendiente» a secas (no está en «Por recibir»); lo
+ * resuelve `textoEstadoTarjeta`.
+ */
 export const ETIQUETA_ESTADO_TARJETA: Record<EstadoTarjetaEmbarque, string> = {
   ingreso_pendiente: "Ingreso pendiente (Por recibir)",
   retrasado: "Retrasado",

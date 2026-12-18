@@ -11,7 +11,6 @@ import {
   type EstadoPaquete,
   type EstadoViaje,
   type RecepcionEmbarque,
-  type IngresoEmbarqueApi,
   type ResponsableEfectivoApi,
   type TipoEmbarque,
   type ValidacionEmbarqueApi,
@@ -88,10 +87,11 @@ export function ResponsableTexto({ responsable, faltante }: { responsable: Respo
 }
 
 /**
- * La única insignia de una tarjeta de embarque (08f §5.1): «Ingreso pendiente (Por recibir)» (azul), «Retrasado · en CD desde 12-mar-2026»
+ * La única insignia de una tarjeta de embarque (08f §5.1): «Ingreso pendiente (Por recibir)» (azul; «Ingreso pendiente» a secas si todo es sin
+ * OC emitida, 08o), «Retrasado · en CD desde 12-mar-2026»
  * (ámbar), «Ingreso vencido» (rojo), «Sin pendientes» (gris) o «Cancelado» (gris tachado). Siempre con su texto, nunca solo color.
  */
-export function EstadoTarjetaBadge({ ingreso }: { ingreso: Pick<IngresoEmbarqueApi, "estado" | "en_cd_desde"> }) {
+export function EstadoTarjetaBadge({ ingreso }: { ingreso: Parameters<typeof textoEstadoTarjeta>[0] }) {
   const texto = textoEstadoTarjeta(ingreso);
   return (
     <span data-estado-tarjeta={ingreso.estado}>

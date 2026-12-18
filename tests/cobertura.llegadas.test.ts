@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ESTADOS_COMPRA_POSIBLES } from "@/lib/flujo/tipos";
-import { armarCobertura, ENLACE_POR_CERRAR, ENLACE_REGISTRO, esPosible, llegadasDeLamina } from "@/lib/cobertura/insumos";
+import { armarCobertura, ENLACE_POR_CERRAR, ENLACE_REGISTRO, esPosible, llegadasDeLamina, repartirEnteros } from "@/lib/cobertura/insumos";
 import { ESTADOS_MESA } from "@/lib/mesa/servicio-stock";
 import { cand, entrada, G, GEN, K, lamina, LAMINAS, MESES, STOCK } from "./cobertura.fixture";
 
@@ -77,6 +77,46 @@ describe("08o · R-12: Inicio avisa una vez por unidad las posibles vencidas (em
   it("una posible NO vencida asignada a un embarque no avisa", () => {
     const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas: [{ ...cand(G.A, "2027-01", 80, "borrador"), en_embarque: 80 }] } }));
     expect(api.avisos.some((a) => a.codigo === "vencidas_posibles_en_embarques" || a.codigo === "vencidas_posibles_al_primer_mes")).toBe(false);
+  });
+});
+
+describe("QA 08o · H4: los dos avisos de posibles vencidas, en enteros, suman exactamente el total (resto mayor)", () => {
+  it("repartirEnteros: enteros que suman Math.round(total); el sobrante a la de mayor decimal", () => {
+    expect(repartirEnteros(100, 50.5)).toEqual([51, 49]);
+    expect(repartirEnteros(100, 49.5)).toEqual([50, 50]);
+    expect(repartirEnteros(100, 33.3)).toEqual([33, 67]);
+    expect(repartirEnteros(100, 33.7)).toEqual([34, 66]);
+    expect(repartirEnteros(100, 100)).toEqual([100, 0]);
+    expect(repartirEnteros(100, 0)).toEqual([0, 100]);
+    expect(repartirEnteros(100, 250)).toEqual([100, 0]);
+    expect(repartirEnteros(0.4, 0.4)).toEqual([0, 0]);
+    for (const [t, p] of [[100, 50.5], [7, 2.5], [101, 50.49], [3, 1.5], [10.6, 4.3], [1234, 617.5]] as const) {
+      const [a, b] = repartirEnteros(t, p);
+      expect(Number.isInteger(a) && Number.isInteger(b)).toBe(true);
+      expect(a + b).toBe(Math.round(t));
+    }
+  });
+
+  it("`en_embarque` con decimales (50,5 de 100): avisos de 51 y 49, que suman 100 (antes 51 + 50 = 101)", () => {
+    const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas: [{ ...cand(G.A, "2026-10", 100, "borrador"), en_embarque: 50.5 }] } }));
+    const e = api.avisos.find((a) => a.codigo === "vencidas_posibles_en_embarques");
+    const r = api.avisos.find((a) => a.codigo === "vencidas_posibles_al_primer_mes");
+    expect([e?.unidades, r?.unidades]).toEqual([51, 49]);
+    expect(e?.texto.startsWith("51 u ")).toBe(true);
+    expect(r?.texto.startsWith("49 u ")).toBe(true);
+    expect((e?.unidades ?? 0) + (r?.unidades ?? 0)).toBe(api.lineas.find((l) => l.lamina_id === "a")?.llegadas_vencidas.posibles);
+  });
+
+  it("varias candidatas con decimales (3,5 en embarque y 6,5 sueltas de 10): 4 y 6, no 4 + 7 = 11", () => {
+    const candidatas = [
+      { ...cand(G.A, "2026-10", 7, "borrador"), en_embarque: 2.5 },
+      { ...cand(G.A, "2026-09", 3, "borrador"), en_embarque: 1 },
+    ];
+    const { api } = armarCobertura(entrada({ stock: { ...entrada().stock, candidatas } }));
+    const e = api.avisos.find((a) => a.codigo === "vencidas_posibles_en_embarques")?.unidades ?? 0;
+    const r = api.avisos.find((a) => a.codigo === "vencidas_posibles_al_primer_mes")?.unidades ?? 0;
+    expect(Number.isInteger(e) && Number.isInteger(r)).toBe(true);
+    expect([e, r]).toEqual([4, 6]);
   });
 });
 

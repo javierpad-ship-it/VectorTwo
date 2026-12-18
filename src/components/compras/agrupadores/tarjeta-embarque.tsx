@@ -96,20 +96,23 @@ function CifraTarjeta({ icono, etiqueta, children }: { icono: IconoTarjeta; etiq
 
 /**
  * Una fila del desglose. 08o: la parte sin OC emitida («2,000 sin OC emitida», o «sin OC emitida» si toda la fila lo es) va, en la tarjeta,
- * en una pastilla con el tono claro del mes (texto en `tinta`, ≥ 10,8:1); en el detalle (`simple`, sin color de mes), como texto.
+ * en una pastilla con el tono claro del mes (texto en `tinta`, ≥ 10,8:1); en el detalle (`simple`, sin color de mes), como texto. QA H2: en
+ * la pastilla, el paréntesis va dentro y pegado al texto («(100 sin OC emitida)»; el `px-1` quedaba entre el paréntesis y la cifra y se leía
+ * como espacios) y `whitespace-nowrap` la deja en una sola pieza aunque la columna sea estrecha (salta entera a la línea siguiente).
  */
 function FilaDesgloseTexto({ fila: f, claro }: { fila: FilaDesglose; claro: boolean }) {
   if (!f.sinOc) return <>{f.base + f.resto}</>;
+  const texto = f.sinOc.entre ? `(${f.sinOc.texto})` : f.sinOc.texto;
   const parte = claro ? (
-    <span className="rounded bg-mes-claro px-1 text-tinta" data-parte-sin-oc="">
-      {f.sinOc.texto}
+    <span className="whitespace-nowrap rounded bg-mes-claro px-1 text-tinta" data-parte-sin-oc="">
+      {texto}
     </span>
   ) : (
-    <span data-parte-sin-oc="">{f.sinOc.texto}</span>
+    <span data-parte-sin-oc="">{texto}</span>
   );
   return (
     <>
-      {f.base} {f.sinOc.entre ? <>({parte})</> : parte}
+      {f.base} {parte}
       {f.resto}
     </>
   );
