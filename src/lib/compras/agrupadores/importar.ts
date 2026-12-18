@@ -787,12 +787,56 @@ export function simularAplicacionLote(lote: LoteImportarAgrupadores, estado: Est
 
 // ─── Columnas VIAJE, EMBARQUE y PAQUETE del importador de compras (§3.9, R21) ───
 
+const buscarCodigo = <T extends { codigo: string }>(lista: readonly T[], ref: string): T | undefined => lista.find((x) => normalizarCodigo(x.codigo) === ref);
+
 export type CatalogoAgrupadoresCompra = {
-  viajes: readonly Pick<ViajeRegistro, "id" | "codigo" | "estado">[];
-  embarques: readonly Pick<EmbarqueRegistro, "id" | "codigo" | "estado" | "viaje_id" | "periodo_llegada">[];
+  /** 08n: `nombre` y `fecha_inicio` (opcionales) solo los usa el corrector del importador para mostrar parecidos. */
+  viajes: readonly (Pick<ViajeRegistro, "id" | "codigo" | "estado"> & Partial<Pick<ViajeRegistro, "nombre" | "fecha_inicio">>)[];
+  /** 08n: `nombre` (opcional) solo lo usa el corrector del importador para mostrar candidatos. */
+  embarques: readonly (Pick<EmbarqueRegistro, "id" | "codigo" | "estado" | "viaje_id" | "periodo_llegada"> & Partial<Pick<EmbarqueRegistro, "nombre">>)[];
   /** `periodo_ingreso`: el mes del ingreso propio del paquete (08b-1b); ausente o nulo = hereda el del embarque. */
   paquetes: readonly (Pick<PaqueteRegistro, "id" | "codigo" | "embarque_id" | "estado"> & Partial<Pick<PaqueteRegistro, "periodo_ingreso">>)[];
 };
+
+/**
+ * 08n (§3.7, I1): la regla de la columna `VIAJE` de una fila, sola (la usan `evaluarAgrupadoresDeFilaCompra` y el diagnóstico del corrector, para
+ * que no haya dos reglas). `null` si no hay viaje o si el viaje sirve.
+ */
+export function fallaViajeDeFila(viaje: string, catalogo: Pick<CatalogoAgrupadoresCompra, "viajes">): "viaje_desconocido" | "viaje_cancelado" | null {
+  const viajeTxt = normalizarCodigo(viaje);
+  if (viajeTxt === "") return null;
+  const v = buscarCodigo(catalogo.viajes, viajeTxt);
+  if (!v) return "viaje_desconocido";
+  if (v.estado === "cancelado") return "viaje_cancelado";
+  return null;
+}
+
+/**
+ * 08n (§3.7, I1): la regla de las columnas `EMBARQUE` y `PAQUETE` de una fila, sola, en el mismo orden que `evaluarAgrupadoresDeFilaCompra`.
+ * `entregas` nulo = las entregas de la fila no se pudieron leer: no se comprueban `entregas_con_embarque` ni `llegada_distinta_del_embarque`
+ * (solo se pueden decir con entregas válidas). `null` si no hay embarque ni paquete, o si sirven.
+ */
+export function fallaEmbarqueDeFila(
+  entrada: { embarque: string; paquete: string; entregas: readonly { periodo: Mes }[] | null },
+  catalogo: Pick<CatalogoAgrupadoresCompra, "embarques" | "paquetes">,
+): Exclude<MotivoOmisionCompraAgrupador, "viaje_desconocido" | "viaje_cancelado"> | null {
+  const embarqueTxt = normalizarCodigo(entrada.embarque);
+  const paqueteTxt = normalizarCodigo(entrada.paquete);
+  if (paqueteTxt !== "" && embarqueTxt === "") return "paquete_sin_embarque";
+  if (embarqueTxt === "") return null;
+  const embarque = buscarCodigo(catalogo.embarques, embarqueTxt);
+  if (!embarque) return "embarque_desconocido";
+  if (embarque.estado === "cancelado" || embarque.estado === "recibido") return "embarque_no_editable";
+  const paquete = paqueteTxt === "" ? null : (buscarCodigo(catalogo.paquetes, paqueteTxt) ?? null);
+  if (paqueteTxt !== "" && (!paquete || paquete.embarque_id !== embarque.id || paquete.estado !== "abierto")) return "paquete_desconocido";
+  if (entrada.entregas === null) return null;
+  if (entrada.entregas.length > 1) return "entregas_con_embarque";
+  // Regla 3 (08b-1b §2.4 bis): `LLEGADA` debe caer en el MES DE DESTINO: el del ingreso propio del paquete de la fila (si lo tiene) y, si no,
+  // el del ingreso al stock del embarque.
+  const mes = entrada.entregas[0]?.periodo;
+  if (mes === undefined || mes !== mesDeDestino(embarque, paquete ? { periodo_ingreso: paquete.periodo_ingreso ?? null } : null)) return "llegada_distinta_del_embarque";
+  return null;
+}
 
 export type EntradaAgrupadoresFilaCompra = {
   fila: number;
@@ -822,7 +866,6 @@ export type ResultadoAgrupadoresFilaCompra = {
   omite_fila: boolean;
 };
 
-const buscarCodigo = <T extends { codigo: string }>(lista: readonly T[], ref: string): T | undefined => lista.find((x) => normalizarCodigo(x.codigo) === ref);
 
 /**
  * §3.9, R21. Evalúa las tres columnas de agrupador de UNA fila del importador de compras. Primero se clasifica la fila como en M8; las
@@ -876,23 +919,11 @@ export function evaluarAgrupadoresDeFilaCompra(entrada: EntradaAgrupadoresFilaCo
     omite_fila: true,
   });
 
-  if (viajeTxt !== "") {
-    if (!viaje) return omitir("viaje_desconocido");
-    if (viaje.estado === "cancelado") return omitir("viaje_cancelado");
-  }
-  if (paqueteTxt !== "" && embarqueTxt === "") return omitir("paquete_sin_embarque");
-  if (embarqueTxt !== "") {
-    if (!embarque) return omitir("embarque_desconocido");
-    if (embarque.estado === "cancelado" || embarque.estado === "recibido") return omitir("embarque_no_editable");
-    if (paqueteTxt !== "") {
-      if (!paquete || paquete.embarque_id !== embarque.id || paquete.estado !== "abierto") return omitir("paquete_desconocido");
-    }
-    if (entrada.entregas.length > 1) return omitir("entregas_con_embarque");
-    // Regla 3 (08b-1b §2.4 bis): `LLEGADA` debe caer en el MES DE DESTINO: el del ingreso propio del paquete de la fila (si lo tiene) y, si no,
-    // el del ingreso al stock del embarque.
-    const mes = entrada.entregas[0]?.periodo;
-    if (mes === undefined || mes !== mesDeDestino(embarque, paquete ? { periodo_ingreso: paquete.periodo_ingreso ?? null } : null)) return omitir("llegada_distinta_del_embarque");
-  }
+  // 08n: las dos reglas extraídas (las mismas que usa el diagnóstico del corrector), en el orden de siempre: viaje y después embarque y paquete.
+  const fallaViaje = fallaViajeDeFila(entrada.viaje, catalogo);
+  if (fallaViaje) return omitir(fallaViaje);
+  const fallaEmbarque = fallaEmbarqueDeFila({ embarque: entrada.embarque, paquete: entrada.paquete, entregas: entrada.entregas }, catalogo);
+  if (fallaEmbarque) return omitir(fallaEmbarque);
 
   const avisos: AvisoImportacionCompraAgrupador[] = [];
   if (viaje?.estado === "cerrado") avisos.push("viaje_cerrado");

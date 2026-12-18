@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { celdaTexto, MAX_CELDA_NOTA } from "@/lib/api/celdas";
 import { mesSchema } from "@/lib/intercompany/esquemas";
+import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
 import {
   ACCIONES_ETAPA,
@@ -496,6 +497,159 @@ export const resolucionesProveedorSchema = z
     }
   });
 
+// ─── 08n: correcciones hechas en pantalla (§3.2) ───
+
+/** 08n (§3.2): tope de correcciones por importación (las de lote valen por todas sus filas). Medido contra `MAX_BYTES_CUERPO` en la T2 (I9). */
+export const MAX_CORRECCIONES = 2_000;
+
+const MENSAJE_CLAVE_CORRECCION = "La corrección trae un dato que no corresponde: vuelve a corregir la fila.";
+
+const textoCorreccion = (campo: string, min: number, max: number) =>
+  z
+    .string(`${campo} debe ser texto.`)
+    .min(min, `Falta ${campo.toLowerCase()}.`)
+    .max(max, `${campo} no puede superar ${max} caracteres.`);
+
+/** Por valor: el texto de la celda tal como vino (se compara normalizado, §3.4). */
+const correccionPorValor = z.strictObject({ valor: textoCorreccion("El texto corregido", 1, 120) }, { error: MENSAJE_CLAVE_CORRECCION });
+/** Por fila: el número de fila del reporte, con su REFERENCIA y su LINEA_ORDINAL tal como vinieron (si no coinciden, se descarta). */
+const correccionPorFila = z.strictObject(
+  {
+    fila: z.number("La fila debe ser un número.").int("La fila debe ser un entero.").min(1, "La fila empieza en 1.").max(MAX_FILAS_IMPORTACION, "La fila no existe."),
+    referencia: textoCorreccion("La referencia", 0, MAX_REFERENCIA),
+    linea_ordinal: textoCorreccion("La línea", 0, 20),
+  },
+  { error: MENSAJE_CLAVE_CORRECCION },
+);
+const textosGml = z.strictObject(
+  {
+    genero: textoCorreccion("El género", 0, 120),
+    mundo: textoCorreccion("El mundo", 0, 120),
+    linea: textoCorreccion("La línea", 0, 120),
+    equivalencia: textoCorreccion("La equivalencia", 0, 120),
+  },
+  { error: MENSAJE_CLAVE_CORRECCION },
+);
+
+export const correccionSchema = z.discriminatedUnion(
+  "campo",
+  [
+    // Marca elegida o recién creada. Por valor si la celda trae texto; por fila si venía vacía.
+    z.strictObject({ campo: z.literal("marca"), donde: z.union([correccionPorValor, correccionPorFila]), marca_id: uuid("La marca elegida") }, { error: MENSAJE_CLAVE_CORRECCION }),
+    // Género, mundo, línea y equivalencia: por valor = la misma combinación de textos en todas las filas.
+    z.strictObject(
+      {
+        campo: z.literal("gml"),
+        donde: z.union([z.strictObject({ valor: textosGml }, { error: MENSAJE_CLAVE_CORRECCION }), correccionPorFila]),
+        genero_mundo_linea_id: uuid("El género, mundo y línea elegidos"),
+        equivalencia_id: uuid("La equivalencia elegida").nullable(),
+      },
+      { error: MENSAJE_CLAVE_CORRECCION },
+    ),
+    // LLEGADA ilegible: el mes para todas las filas con ese texto (solo por valor).
+    z.strictObject({ campo: z.literal("llegada"), donde: correccionPorValor, periodo: mesSchema }, { error: MENSAJE_CLAVE_CORRECCION }),
+    // Entregas de una fila (solo por fila): reemplazan LLEGADA y ENTREGAS de esa fila.
+    z.strictObject(
+      {
+        campo: z.literal("entregas"),
+        donde: correccionPorFila,
+        entregas: z
+          .array(
+            z.strictObject(
+              {
+                periodo: mesSchema,
+                unidades: z.number("Las unidades deben ser un número.").int("Las unidades deben ser un entero.").min(1, "Cada entrega lleva al menos 1 unidad.").max(MAX_UNIDADES_LINEA, `Una entrega no puede superar ${MAX_UNIDADES_LINEA} unidades.`),
+              },
+              { error: MENSAJE_CLAVE_CORRECCION },
+            ),
+            "Las entregas deben ser una lista.",
+          )
+          .min(1, "Indica al menos una entrega.")
+          .max(MAX_ENTREGAS, `Una línea admite hasta ${MAX_ENTREGAS} entregas.`),
+      },
+      { error: MENSAJE_CLAVE_CORRECCION },
+    ),
+    // Viaje por código. `null` = importar esas filas sin viaje.
+    z.strictObject({ campo: z.literal("viaje"), donde: correccionPorValor, viaje_id: uuid("El viaje elegido").nullable() }, { error: MENSAJE_CLAVE_CORRECCION }),
+    // Embarque por (código, mes de las filas). `null` = sin embarque y sin paquete; `paquete_id`, un paquete abierto de ese embarque (I8).
+    z
+      .strictObject(
+        {
+          campo: z.literal("embarque"),
+          donde: z.strictObject({ valor: textoCorreccion("El código del embarque", 1, 120), mes: mesSchema.nullable() }, { error: MENSAJE_CLAVE_CORRECCION }),
+          embarque_id: uuid("El embarque elegido").nullable(),
+          paquete_id: uuid("El paquete elegido").nullable().default(null),
+        },
+        { error: MENSAJE_CLAVE_CORRECCION },
+      )
+      .refine((c) => c.embarque_id !== null || c.paquete_id === null, { message: "Para importar sin embarque, deja también el paquete vacío.", path: ["paquete_id"] }),
+  ],
+  { error: "Cada corrección dice qué campo corrige: marca, gml, llegada, entregas, viaje o embarque." },
+);
+export type CorreccionImportar = z.infer<typeof correccionSchema>;
+
+const ETIQUETA_CAMPO_CORRECCION: Record<CorreccionImportar["campo"], string> = {
+  marca: "marca",
+  gml: "género, mundo y línea",
+  llegada: "llegada",
+  entregas: "entregas",
+  viaje: "viaje",
+  embarque: "embarque",
+};
+
+const sinBordesMayusculas = (t: string) => t.trim().toUpperCase();
+
+/**
+ * 08n (§3.4): la clave con que una corrección (y un grupo de «por corregir») se compara: por fila, `fila:N`; marca, `normalizarNombre`; GML, la
+ * cuarteta de `normalizarNombre`; LLEGADA y viaje, el texto recortado en mayúsculas (`normalizarCodigo`); embarque, el código y el mes. La usan
+ * el esquema (una sola corrección por campo y lugar) y `correcciones-importar.ts` (a qué filas toca y la `clave` de cada grupo).
+ */
+export function claveDondeCorreccion(c: Pick<CorreccionImportar, "campo" | "donde">): string {
+  const donde = c.donde as { fila?: number; valor?: unknown; mes?: string | null };
+  if (typeof donde.fila === "number") return `fila:${donde.fila}`;
+  const v = donde.valor;
+  if (c.campo === "gml" && typeof v === "object" && v !== null) {
+    const g = v as { genero: string; mundo: string; linea: string; equivalencia: string };
+    return [g.genero, g.mundo, g.linea, g.equivalencia].map(normalizarNombre).join("|");
+  }
+  const texto = typeof v === "string" ? v : "";
+  if (c.campo === "marca") return normalizarNombre(texto);
+  if (c.campo === "embarque") return `${sinBordesMayusculas(texto)}|${donde.mes ?? ""}`;
+  return sinBordesMayusculas(texto);
+}
+
+/** `${campo}|${claveDondeCorreccion}`: estable entre vistas previas del mismo archivo. */
+export const claveCorreccion = (c: Pick<CorreccionImportar, "campo" | "donde">): string => `${c.campo}|${claveDondeCorreccion(c)}`;
+
+/** «para "BRISA"», «para la fila 12» o «para "EMB-PRUEBA" (2026-11)»: el lugar de una corrección en un mensaje. */
+export function lugarDeCorreccion(c: Pick<CorreccionImportar, "campo" | "donde">): string {
+  const donde = c.donde as { fila?: number; valor?: unknown; mes?: string | null };
+  if (typeof donde.fila === "number") return `la fila ${donde.fila}`;
+  const v = donde.valor;
+  if (typeof v === "object" && v !== null) {
+    const g = v as { genero: string; mundo: string; linea: string; equivalencia: string };
+    const partes = [g.genero, g.mundo, g.linea, g.equivalencia].map((x) => x.trim()).filter((x) => x !== "");
+    return `"${partes.join(" · ")}"`;
+  }
+  return `"${typeof v === "string" ? v.trim() : ""}"`;
+}
+
+export const correccionesSchema = z
+  .array(correccionSchema, "Las correcciones deben ser una lista.")
+  .max(MAX_CORRECCIONES, "Son demasiadas correcciones: corrige el archivo y vuelve a subirlo.")
+  .superRefine((lista, ctx) => {
+    const vistas = new Set<string>();
+    for (const [i, c] of lista.entries()) {
+      const clave = claveCorreccion(c);
+      if (vistas.has(clave)) {
+        const donde = c.donde as { fila?: number; valor?: unknown };
+        const lugar = typeof donde.fila === "number" ? `la fila ${donde.fila}` : `"${c.campo === "marca" ? normalizarNombre(String(donde.valor)) : lugarDeCorreccion(c).slice(1, -1)}"`;
+        ctx.addIssue({ code: "custom", path: [i], message: `Hay dos correcciones de ${ETIQUETA_CAMPO_CORRECCION[c.campo]} para ${lugar}: deja una sola.` });
+      }
+      vistas.add(clave);
+    }
+  });
+
 export const importarComprasSchema = z.object({
   modo: z.enum(["previsualizar", "aplicar"], "El modo debe ser previsualizar o aplicar."),
   carga_inicial: z.boolean("carga_inicial debe ser verdadero o falso.").default(false),
@@ -516,6 +670,8 @@ export const importarComprasSchema = z.object({
   motivo: textoOpcional("El motivo", MAX_MOTIVO_EVENTO),
   /** 08k: el proveedor elegido o creado para cada nombre del archivo que no entraba (opcional; vacío = ninguno). */
   resoluciones_proveedor: resolucionesProveedorSchema.optional(),
+  /** 08n (§3.2): lo corregido en pantalla (marca, GML, llegada, entregas, viaje y embarque). Opcional; vacío = ninguna. */
+  correcciones: correccionesSchema.optional(),
 });
 export type ImportarCompras = z.infer<typeof importarComprasSchema>;
 

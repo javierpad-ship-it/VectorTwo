@@ -1361,12 +1361,13 @@ describe("POST /api/compras/importar", () => {
     expect(r.status, JSON.stringify(cuerpo)).toBe(200);
     const rep = cuerpo.data;
     expect(rep).toMatchObject({ modo: "previsualizar", carga_inicial: true, k_prima: "2026-09", proveedores_a_crear: [], proveedores_por_resolver: [], aplicadas: [], no_aplicadas: [] });
-    expect(rep.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
+    // 08n (§3.6): la fila 4 (MARCA y AGRUPACION_MARCA de la misma marca) ya entra: manda MARCA.
+    expect(rep.totales).toEqual({ recibidas: 6, procesadas: 4, omitidas: 2, nuevas: 4, iguales: 0, cambiadas: 0 });
     expect(rep.compras_a_crear.map((c) => [c.proveedor, c.referencia, c.lineas_nuevas])).toEqual([
-      ["Proveedor Norte", "PO-2211", 2],
+      ["Proveedor Norte", "PO-2211", 3],
       ["Feria Sur", "FS-001", 1],
     ]);
-    expect(rep.omitidas.map((o) => o.motivo).sort()).toEqual(["entregas_invalidas", "marca_y_agrupacion", "tipo_no_disponible"]);
+    expect(rep.omitidas.map((o) => o.motivo).sort()).toEqual(["entregas_invalidas", "tipo_no_disponible"]);
     expect(escrituras()).toEqual([]);
     expect(tablaDe("compras")).toEqual([]);
     expect(tablaDe("proveedores")).toHaveLength(2);
@@ -1389,7 +1390,7 @@ describe("POST /api/compras/importar", () => {
     const proveedoresAntes = tablaDe("proveedores").length;
     const { r, cuerpo } = await importarCon("aplicar");
     expect(r.status, JSON.stringify(cuerpo)).toBe(200);
-    expect(cuerpo.data.aplicadas.map((a) => [a.numero, a.lineas])).toEqual([["C-000100", 2], ["C-000101", 1]]);
+    expect(cuerpo.data.aplicadas.map((a) => [a.numero, a.lineas])).toEqual([["C-000100", 3], ["C-000101", 1]]);
     expect(cuerpo.data.no_aplicadas).toEqual([]);
     expect(llamadasA("importar_compra")).toHaveLength(2);
     expect(tablaDe("proveedores")).toHaveLength(proveedoresAntes);
@@ -1414,7 +1415,7 @@ describe("POST /api/compras/importar", () => {
     await importarCon("aplicar");
     const llamadas = llamadasA("importar_compra").length;
     const otra = (await importarCon("aplicar")).cuerpo.data;
-    expect(otra.totales).toMatchObject({ nuevas: 0, iguales: 3, cambiadas: 0 });
+    expect(otra.totales).toMatchObject({ nuevas: 0, iguales: 4, cambiadas: 0 });
     expect(otra.aplicadas).toEqual([]);
     expect(llamadasA("importar_compra")).toHaveLength(llamadas);
     vi.setSystemTime(new Date("2026-10-16T15:00:00.000Z"));
@@ -1423,11 +1424,11 @@ describe("POST /api/compras/importar", () => {
     const filas = filasImportacionEjemplo();
     const nueva = { ...filas[0], linea_ordinal: "9", unidades: "100", entregas: "2026-11:100", llegada: "" };
     const con = (await importarCon("aplicar", [nueva, ...filas])).cuerpo.data;
-    expect(con.totales).toMatchObject({ nuevas: 0, iguales: 3 });
+    expect(con.totales).toMatchObject({ nuevas: 0, iguales: 4 });
     expect(con.omitidas.filter((o) => o.motivo === "compra_con_oc").map((o) => o.fila)).toEqual([1]);
     expect(con.compras_a_crear).toEqual([]);
     expect(tablaDe("compras")).toHaveLength(2);
-    expect(tablaDe("compra_lineas").filter((l) => l.compra_id === compraDe(idCompra("C-000100"))?.id)).toHaveLength(2);
+    expect(tablaDe("compra_lineas").filter((l) => l.compra_id === compraDe(idCompra("C-000100"))?.id)).toHaveLength(3);
   });
 
   it("una línea con otro contenido se omite con `cambiada_requiere_edicion` y dice qué cambió (en 0.13.0 no hay edición)", async () => {
@@ -1436,7 +1437,7 @@ describe("POST /api/compras/importar", () => {
     const filas = filasImportacionEjemplo();
     filas[0] = { ...filas[0], unidades: "600", entregas: "2026-11:300;2026-12:300" };
     const { cuerpo } = await importarCon("previsualizar", filas);
-    expect(cuerpo.data.totales).toMatchObject({ nuevas: 0, iguales: 2, cambiadas: 1 });
+    expect(cuerpo.data.totales).toMatchObject({ nuevas: 0, iguales: 3, cambiadas: 1 });
     const o = cuerpo.data.omitidas.find((x) => x.motivo === "cambiada_requiere_edicion");
     expect(o?.detalle).toContain("unidades 500 → 600");
     expect(cuerpo.data.lineas.find((l) => l.clasificacion === "cambiada")?.cambios.join(" ")).toContain("unidades");
@@ -1456,7 +1457,7 @@ describe("POST /api/compras/importar", () => {
 
     escenario.fallarImportacion = null;
     const de_nuevo = (await importarCon("aplicar")).cuerpo.data;
-    expect(de_nuevo.totales).toMatchObject({ iguales: 2, nuevas: 1 });
+    expect(de_nuevo.totales).toMatchObject({ iguales: 3, nuevas: 1 });
     expect(de_nuevo.aplicadas.map((a) => a.numero)).toEqual(["C-000101"]);
     expect(tablaDe("compras")).toHaveLength(2);
     for (const l of tablaDe("compra_lineas")) expect(tablaDe("compra_linea_entregas").some((e) => e.linea_id === l.id)).toBe(true);

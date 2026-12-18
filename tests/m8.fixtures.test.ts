@@ -223,11 +223,12 @@ describe("compras: objetos de API desde registros", () => {
 });
 
 describe("importador (caso 13)", () => {
-  it("las filas de ejemplo pasan el esquema y el reporte cuadra: 2 nuevas, 4 omitidas, «Feria Surr» por resolver y ningún proveedor a crear (08k)", () => {
+  // 08n (§3.6): la fila 4 (MARCA y AGRUPACION_MARCA de la misma marca) ya entra: manda MARCA.
+  it("las filas de ejemplo pasan el esquema y el reporte cuadra: 3 nuevas, 3 omitidas, «Feria Surr» por resolver y ningún proveedor a crear (08k)", () => {
     expect(importarComprasSchema.safeParse({ modo: "previsualizar", carga_inicial: true, filas: filasImportacionEjemplo() }).success).toBe(true);
     const r = reporteImportacionEjemplo();
-    expect(r.totales).toMatchObject({ recibidas: 6, procesadas: 2, omitidas: 4, nuevas: 2 });
-    expect(r.omitidas.map((o) => o.motivo)).toEqual(["proveedor_no_registrado", "marca_y_agrupacion", "entregas_invalidas", "tipo_no_disponible"]);
+    expect(r.totales).toMatchObject({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3 });
+    expect(r.omitidas.map((o) => o.motivo)).toEqual(["proveedor_no_registrado", "entregas_invalidas", "tipo_no_disponible"]);
     expect(r.proveedores_a_crear).toEqual([]);
     expect(r.proveedores_por_resolver.map((p) => [p.nombre, p.filas, p.motivo, p.proveedor])).toEqual([["Feria Surr", 1, "no_registrado", null]]);
     expect(r.lineas).toHaveLength(r.totales.procesadas);

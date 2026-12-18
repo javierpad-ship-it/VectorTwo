@@ -580,7 +580,8 @@ export const filasMezclaEjemplo = (): FilaMezclaImportacion[] => [
 ];
 
 /**
- * Previsualización del caso 13 (08k, §5.0): 2 líneas nuevas en 1 compra y 4 omitidas. La FS-001 trae el nombre mal escrito («Feria Surr»): se
+ * Previsualización del caso 13 (08k, §5.0): 3 líneas nuevas en 1 compra y 3 omitidas (08n, §3.6: la fila 4, ALFA con la agrupación de ALFA en
+ * AGRUPACION_MARCA, ya no es `marca_y_agrupacion`: manda MARCA y entra). La FS-001 trae el nombre mal escrito («Feria Surr»): se
  * omite con `proveedor_no_registrado` y queda en `proveedores_por_resolver` con «Feria Sur» entre sus parecidos; ningún proveedor se crea.
  */
 export function reporteImportacionEjemplo(modo: "previsualizar" | "aplicar" = "previsualizar"): ReporteImportacionComprasApi {
@@ -589,9 +590,9 @@ export function reporteImportacionEjemplo(modo: "previsualizar" | "aplicar" = "p
     modo,
     carga_inicial: true,
     k_prima: K_PRIMA,
-    totales: { recibidas: 6, procesadas: 2, omitidas: 4, nuevas: 2, iguales: 0, cambiadas: 0 },
+    totales: { recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 },
     compras_a_crear: [
-      { clave: "PROVEEDOR NORTE|PO-2211", proveedor: "Proveedor Norte", referencia: "PO-2211", fecha_compra: "2026-10-14", moneda: "PEN", lineas: 2, lineas_nuevas: 2, existente: null },
+      { clave: "PROVEEDOR NORTE|PO-2211", proveedor: "Proveedor Norte", referencia: "PO-2211", fecha_compra: "2026-10-14", moneda: "PEN", lineas: 3, lineas_nuevas: 3, existente: null },
     ],
     proveedores_a_crear: [],
     proveedores_por_resolver: [
@@ -605,7 +606,8 @@ export function reporteImportacionEjemplo(modo: "previsualizar" | "aplicar" = "p
     ],
     lineas: [
       { fila: 1, clave: "PROVEEDOR NORTE|PO-2211|1", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 1, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.denim, marca: "ALFA", agrupacion_marca: "RECONOCIDO", unidades: 500, recibidas: 0, entregas: [{ periodo: "2026-11", unidades: 300 }, { periodo: "2026-12", unidades: 200 }], avisos: [], cambios: [] },
-      { fila: 2, clave: "PROVEEDOR NORTE|PO-2211|2", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 2, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.camisaCorta, marca: "GAMMA", agrupacion_marca: "RECONOCIDO", unidades: 200, recibidas: 200, entregas: [{ periodo: "2026-08", unidades: 200 }], avisos: [], cambios: [] },
+      { fila: 2, clave: "PROVEEDOR NORTE|PO-2211|2", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 2, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.camisaCorta, marca: "GAMMA", agrupacion_marca: "RECONOCIDO", unidades: 200, recibidas: 200, entregas: [{ periodo: "2026-08", unidades: 200 }], avisos: ["llegada_antes_de_compra"], cambios: [] },
+      { fila: 4, clave: "PROVEEDOR NORTE|PO-2211|3", compra_clave: "PROVEEDOR NORTE|PO-2211", linea_ordinal: 3, clasificacion: "nueva", tipo: "especifica", ruta: RUTA.denim, marca: "ALFA", agrupacion_marca: "RECONOCIDO", unidades: 500, recibidas: 0, entregas: [{ periodo: "2026-11", unidades: 500 }], avisos: [], cambios: [] },
     ],
     omitidas: [
       {
@@ -616,12 +618,11 @@ export function reporteImportacionEjemplo(modo: "previsualizar" | "aplicar" = "p
         linea_ordinal: "1",
         detalle: "«Feria Surr» no está en Proveedores: elige el proveedor correcto o créalo con su contacto (nombre, teléfono y correo).",
       },
-      { fila: 4, motivo: "marca_y_agrupacion", proveedor: "Proveedor Norte", referencia: "PO-2211", linea_ordinal: "3", detalle: "Elige la marca o la agrupación, no las dos." },
       { fila: 5, motivo: "entregas_invalidas", proveedor: "Proveedor Norte", referencia: "PO-2211", linea_ordinal: "4", detalle: "Las entregas suman 600 y la línea es de 500." },
       { fila: 6, motivo: "tipo_no_disponible", proveedor: "Feria Surr", referencia: "FS-001", linea_ordinal: "2", detalle: "Los lotes de varias marcas se activan con M9a." },
     ],
-    avisos: [],
-    aplicadas: aplicar ? [{ clave: "PROVEEDOR NORTE|PO-2211", compra_id: COMPRA.c12, numero: "C-000012", lineas: 2 }] : [],
+    avisos: [{ fila: 2, aviso: "llegada_antes_de_compra", detalle: "La llegada (2026-08) es anterior al mes de la compra (2026-10): revisa la fecha." }],
+    aplicadas: aplicar ? [{ clave: "PROVEEDOR NORTE|PO-2211", compra_id: COMPRA.c12, numero: "C-000012", lineas: 3 }] : [],
     no_aplicadas: [],
   };
 }

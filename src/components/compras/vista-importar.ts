@@ -58,6 +58,7 @@ export const ETIQUETA_MOTIVO_OMISION_COMPRA: Record<MotivoOmisionCompra, string>
   proveedor_sin_contacto: "El proveedor no tiene un contacto con teléfono y correo",
   proveedor_no_registrado: "El proveedor no está en Proveedores",
   resolucion_invalida: "El proveedor elegido ya no existe o está inactivo",
+  correccion_invalida: "La corrección hecha aquí ya no vale: vuelve a corregir",
   sin_reparto: "Lote sin reparto vigente",
   mezcla_sin_filas: "Lote de varias marcas sin filas",
   mezcla_no_suma_100: "La mezcla no suma 100 %",

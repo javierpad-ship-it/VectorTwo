@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { aCodigo, esEquivalenciaGenerica, esEquivalenciaIgualALinea, normalizarNombre } from "@/lib/arbol/normalizar";
+import { aCodigo, normalizarNombre } from "@/lib/arbol/normalizar";
 import { buscarEnCatalogo, resolverCatalogo } from "@/lib/arbol/importar";
 import type { GeneroEstado, LineaEstado, MundoEstado } from "@/lib/arbol/importar";
-import { resolverGml } from "@/lib/arbol/nivel/resolver";
 import { reglaIntercompany, type ReglaBase } from "@/lib/intercompany/reglas";
 import type { AgrupacionMarcaEstado } from "@/lib/marcas/importar";
 import { FECHA_INVALIDA, aIso, esDiaReal, leerFecha } from "@/lib/tiendas/fechas";
@@ -25,7 +24,6 @@ import {
   fundirEntregas,
   motivoRechazoLinea,
   primerDiaDelMes,
-  resolverUnidadDeMarca,
   ultimoDiaDelMes,
   type EquivalenciaCompra,
   type MarcaCompra,
@@ -33,7 +31,6 @@ import {
   type TiendaCompra,
 } from "./reglas";
 import {
-  MAX_ENTREGAS,
   MAX_NOMBRE_PROVEEDOR,
   MAX_NOTA_LINEA,
   MAX_REFERENCIA,
@@ -66,6 +63,17 @@ import type {
   ReporteImportacionComprasApi,
 } from "./tipos-api";
 import { mensajeOcDeOtroProveedor, mensajeOcRepetida } from "./tipos-api";
+import {
+  AVISOS_SOLO_IMPORTADOR,
+  contarFechasLeidasComoMes,
+  detalleFechaLeidaComoMes,
+  detalleLlegadaAntesDeCompra,
+  leerEntero,
+  leerTipo,
+  pasoEntregas,
+  pasoGml,
+  pasoMarca,
+} from "./correcciones-importar";
 
 /**
  * Importador de la carga inicial de compras (ficha 08, §0.13, 4.7 y regla 18). Funciones puras: leen las celdas (todo texto),
@@ -360,14 +368,6 @@ export function clasificarFila(
 
 // ─── Lectores de celdas ───
 
-/** Entero ≥ 0 (acepta `500`, `500.0`, `500,00` y espacios; `1,000` NO: es ambiguo y se rechaza). */
-function leerEntero(texto: string): number | null {
-  const t = texto.trim().replace(/\s+/g, "");
-  if (!/^\d+(?:[.,]0{1,2})?$/.test(t)) return null;
-  const n = Number(t.replace(/[.,]0{1,2}$/, ""));
-  return Number.isSafeInteger(n) ? n : null;
-}
-
 /** Decimal ≥ 0 con hasta cuatro decimales (`38`, `22.5`, `22,5`, `1,234.56`). */
 function leerCosto(texto: string): number | null | "invalido" {
   const t = texto.trim().replace(/\s+/g, "");
@@ -378,16 +378,6 @@ function leerCosto(texto: string): number | null | "invalido" {
   if (!/^\d+(?:\.\d{1,4})?$/.test(limpio)) return "invalido";
   const n = Number(limpio);
   return Number.isFinite(n) && n >= 0 && n < 100_000_000 ? Math.round(n * 10_000) / 10_000 : "invalido";
-}
-
-/** `aaaa-mm` (o `aaaa-mm-dd`, que se lleva a su mes). */
-function leerMes(texto: string): Mes | null {
-  const m = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(texto.trim());
-  if (!m) return null;
-  const anio = Number(m[1]);
-  const mes = Number(m[2]);
-  if (anio < 2000 || anio > 2100 || mes < 1 || mes > 12) return null;
-  return `${m[1]}-${m[2]}`;
 }
 
 const ORIGEN_EXCEL_MS = Date.UTC(1899, 11, 30);
@@ -412,14 +402,6 @@ function leerFechaCompra(texto: string): string | null | "invalida" {
 
 const sinAcentos = (v: string) => v.normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-function leerTipo(texto: string): TipoLinea | "invalido" {
-  const c = aCodigo(texto);
-  if (c === "" || c === "ESPECIFICA") return "especifica";
-  if (c === "UNA_MARCA" || c === "UNAMARCA") return "barrer_marca";
-  if (c === "VARIAS_MARCAS" || c === "VARIASMARCAS") return "barrer_mezcla";
-  return "invalido";
-}
-
 function leerTallas(texto: string): TallasCompra | "invalida" {
   const t = sinAcentos(texto.trim().toLowerCase());
   if (t === "") return "ambas";
@@ -430,30 +412,6 @@ function leerMoneda(texto: string): Moneda | "invalida" {
   const t = texto.trim().toUpperCase();
   if (t === "") return "PEN";
   return t === "PEN" || t === "USD" ? t : "invalida";
-}
-
-type EntregasLeidas = { ok: true; entregas: { periodo: Mes; unidades: number }[] } | { ok: false; detalle: string };
-
-/** `2026-11:300;2026-12:200` → entregas (los meses repetidos se funden). */
-function leerEntregas(texto: string): EntregasLeidas {
-  const partes = texto
-    .split(";")
-    .map((p) => p.trim())
-    .filter((p) => p !== "");
-  if (partes.length === 0) return { ok: false, detalle: "Las entregas están vacías." };
-  const salida: { periodo: Mes; unidades: number }[] = [];
-  for (const p of partes) {
-    const m = /^(\S+?)\s*:\s*(.+)$/.exec(p);
-    if (!m) return { ok: false, detalle: `«${p}» no tiene la forma aaaa-mm:unidades.` };
-    const mes = leerMes(m[1]);
-    if (!mes) return { ok: false, detalle: `«${m[1]}» no es un mes válido (aaaa-mm).` };
-    const u = leerEntero(m[2]);
-    if (u === null || u <= 0) return { ok: false, detalle: `«${m[2].trim()}» no es una cantidad válida de unidades.` };
-    salida.push({ periodo: mes, unidades: u });
-  }
-  const fundidas = fundirEntregas(salida);
-  if (fundidas.length > MAX_ENTREGAS) return { ok: false, detalle: `Una línea admite hasta ${MAX_ENTREGAS} entregas.` };
-  return { ok: true, entregas: fundidas };
 }
 
 // ─── Fila procesada ───
@@ -604,7 +562,6 @@ function parecidosParaResolver(nombre: string, proveedores: readonly ProveedorPa
 // ─── Previsualización ───
 
 const TEXTOS = {
-  marca_y_agrupacion: "Elige la marca o la agrupación, no las dos.",
   tipo_no_disponible: "Los lotes de varias marcas se activan con M9a.",
 } as const;
 
@@ -913,6 +870,7 @@ export function previsualizarImportacionCompras(
       aplicadas: [],
       no_aplicadas: [],
       oc: ocsApi,
+      resumen: { fechas_leidas_como_mes: contarFechasLeidasComoMes(lineasApi) },
     },
   };
 }
@@ -1041,40 +999,16 @@ function procesarFila(
   if (tipo === "invalido") return falla("tipo_invalido", `«${cruda.tipo.trim()}» no es un tipo válido (ESPECIFICA, UNA_MARCA o VARIAS_MARCAS).`);
   if (!tiposDisponibles.includes(tipo) || tipo === "barrer_mezcla") return falla("tipo_no_disponible", TEXTOS.tipo_no_disponible);
 
-  // (4) Marca o agrupación.
-  const marcaTxt = normalizarNombre(cruda.marca);
-  const agrupTxt = normalizarNombre(cruda.agrupacion_marca);
-  if (marcaTxt !== "" && agrupTxt !== "") return falla("marca_y_agrupacion", TEXTOS.marca_y_agrupacion);
-
-  let unidadMarca: MarcaCompra | null = null;
-  let miembroResuelto = false;
-  let agrupacionId: string | null = null;
-
-  if (tipo === "barrer_marca") {
-    if (marcaTxt === "") return falla("sin_marca_ni_agrupacion", "Un lote de una marca necesita la columna MARCA.");
-    if (agrupTxt !== "") return falla("marca_y_agrupacion", "Un lote de una marca no lleva agrupación.");
-    if ([cruda.genero, cruda.mundo, cruda.linea, cruda.equivalencia].some((v) => v.trim() !== "")) {
-      return falla("tipo_invalido", "Un lote de una marca no lleva género, mundo, línea ni equivalencia: usa ALCANCE o el tipo ESPECIFICA.");
-    }
-  } else {
-    if (marcaTxt === "" && agrupTxt === "") return falla("sin_marca_ni_agrupacion", "Indica la marca o la agrupación de marcas.");
+  // (4) Marca o agrupación (08n, §3.6: manda MARCA; `marca_y_agrupacion` ya no se emite). La regla de las celdas de GML en un lote va antes de
+  // buscar la marca, como siempre.
+  if (tipo === "barrer_marca" && normalizarNombre(cruda.marca) !== "" && [cruda.genero, cruda.mundo, cruda.linea, cruda.equivalencia].some((v) => v.trim() !== "")) {
+    return falla("tipo_invalido", "Un lote de una marca no lleva género, mundo, línea ni equivalencia: usa ALCANCE o el tipo ESPECIFICA.");
   }
-
-  if (marcaTxt !== "") {
-    const codigo = aCodigo(cruda.marca);
-    const marca =
-      estado.marcas.find((m) => normalizarNombre(m.nombre) === marcaTxt) ?? (codigo ? estado.marcas.find((m) => m.codigo !== null && m.codigo.toUpperCase() === codigo) : undefined);
-    if (!marca) return falla("marca_desconocida", marcaTxt);
-    if (!marca.activo) return falla("marca_inactiva", marca.nombre);
-    const u = resolverUnidadDeMarca(marca, estado.marcas);
-    unidadMarca = u.unidad;
-    miembroResuelto = u.miembro_resuelto;
-  } else if (agrupTxt !== "") {
-    const a = buscarEnCatalogo(estado.agrupaciones, agrupTxt);
-    if (!a) return falla("agrupacion_desconocida", agrupTxt);
-    if (!a.activo) return falla("agrupacion_desconocida", `${a.nombre} está desactivada.`);
-    agrupacionId = a.id;
-  }
+  const marcaLeida = pasoMarca(cruda, tipo, estado);
+  if (!marcaLeida.ok) return falla(marcaLeida.motivo, marcaLeida.detalle);
+  const unidadMarca: MarcaCompra | null = marcaLeida.unidad;
+  const miembroResuelto = marcaLeida.miembro_resuelto;
+  const agrupacionId: string | null = marcaLeida.agrupacion_id;
 
   // (5) GML y equivalencia (específica) o alcance (lote).
   let nodoId: string | null = null;
@@ -1082,34 +1016,10 @@ function procesarFila(
   let alcance: AlcanceLinea = null;
 
   if (tipo === "especifica") {
-    if ([cruda.genero, cruda.mundo, cruda.linea].every((v) => v.trim() === "")) return falla("gml_requerido", "Indica el género, el mundo y la línea.");
-    const resuelto = resolverGml(cruda, estado);
-    if (!resuelto.ok) return falla(resuelto.motivo, resuelto.detalle);
-    nodoId = resuelto.nodo.id;
-    const nodo = estado.nodos.find((n) => n.id === nodoId);
-    const esGmle = nodo?.nivel_planificacion === "GMLE";
-    const eqEscrita = cruda.equivalencia;
-
-    if (esEquivalenciaGenerica(eqEscrita)) {
-      if (esGmle) {
-        const generica = estado.equivalencias.find((e) => e.genero_mundo_linea_id === nodoId && e.es_generica && e.activo);
-        if (!generica) return falla("equivalencia_desconocida", `${resuelto.linea.nombre} se planifica por equivalencia: indica cuál.`);
-        equivalenciaId = generica.id;
-      }
-    } else {
-      const nombreEq = esEquivalenciaIgualALinea(eqEscrita) ? resuelto.linea.nombre : eqEscrita;
-      const delNodo = estado.equivalencias.filter((e) => e.genero_mundo_linea_id === nodoId);
-      const hallada = buscarEnCatalogo(delNodo, nombreEq);
-      if (!esGmle) return falla("equivalencia_requiere_gmle", `${resuelto.linea.nombre} se planifica como GML: no lleva equivalencia.`);
-      if (hallada) {
-        if (!hallada.activo) return falla("equivalencia_desconocida", `${hallada.nombre} está desactivada.`);
-        equivalenciaId = hallada.id;
-      } else if (buscarEnCatalogo(estado.equivalencias, nombreEq)) {
-        return falla("equivalencia_de_otro_nodo", `«${normalizarNombre(nombreEq)}» es de otro nodo.`);
-      } else {
-        return falla("equivalencia_desconocida", normalizarNombre(nombreEq));
-      }
-    }
+    const gml = pasoGml(cruda, estado);
+    if (!gml.ok) return falla(gml.motivo, gml.detalle);
+    nodoId = gml.nodo_id;
+    equivalenciaId = gml.equivalencia_id;
     if (cruda.alcance.trim() !== "") return falla("alcance_invalido", "El alcance solo se usa en los lotes de una marca.");
   } else {
     const leido = leerAlcance(cruda.alcance, estado);
@@ -1127,20 +1037,10 @@ function procesarFila(
   const costo = leerCosto(cruda.costo_unitario);
   if (costo === "invalido") return falla("costo_invalido", `«${cruda.costo_unitario.trim()}» no es un costo válido.`);
 
-  // (7) Entregas: ENTREGAS manda sobre LLEGADA.
-  let entregas: { periodo: Mes; unidades: number }[];
-  if (cruda.entregas.trim() !== "") {
-    const e = leerEntregas(cruda.entregas);
-    if (!e.ok) return falla("entregas_invalidas", e.detalle);
-    entregas = e.entregas;
-  } else {
-    if (cruda.llegada.trim() === "") return falla("llegada_invalida", "Indica LLEGADA (aaaa-mm) o ENTREGAS (aaaa-mm:unidades;…).");
-    const mes = leerMes(cruda.llegada);
-    if (!mes) return falla("llegada_invalida", `«${cruda.llegada.trim()}» no es un mes válido (aaaa-mm).`);
-    entregas = [{ periodo: mes, unidades }];
-  }
-  const sumaEntregas = entregas.reduce((a, e) => a + e.unidades, 0);
-  if (sumaEntregas !== unidades) return falla("entregas_invalidas", `Las entregas suman ${sumaEntregas} y la línea es de ${unidades}.`);
+  // (7) Entregas: ENTREGAS manda sobre LLEGADA, con la lectura tolerante de §3.1 (08n).
+  const entregasLeidas = pasoEntregas(cruda, unidades);
+  if (!entregasLeidas.ok) return falla(entregasLeidas.motivo, entregasLeidas.detalle);
+  const entregas = entregasLeidas.entregas;
 
   // (8) Recibidas.
   let recibidas = 0;
@@ -1219,6 +1119,12 @@ function procesarFila(
     const conRegla = gmls.some((g) => reglaIntercompany(estado.reglas, marcaId, g, equivalencias, mes) !== null);
     avisos.push({ aviso: conRegla ? "directo_con_regla" : "directo_sin_regla" });
   }
+  // 08n: los tres avisos que solo informa el importador (no se guardan en la línea), al final para no mover los de siempre.
+  if (marcaLeida.aviso) avisos.push(marcaLeida.aviso);
+  if (entregasLeidas.leidas.length > 0) avisos.push({ aviso: "fecha_leida_como_mes", detalle: detalleFechaLeidaComoMes(entregasLeidas.leidas) });
+  const mesCompra = fecha.slice(0, 7);
+  const antesDeCompra = entregas.find((e) => e.periodo < mesCompra);
+  if (antesDeCompra) avisos.push({ aviso: "llegada_antes_de_compra", detalle: detalleLlegadaAntesDeCompra(antesDeCompra.periodo, mesCompra) });
 
   // (13) Contenido, clave y huella.
   const alcanceIds = {
@@ -1351,7 +1257,7 @@ function payloadLinea(d: DatosFila): PayloadLineaImportar {
     tienda_id: c.tienda_id,
     alcance,
     nota: c.nota,
-    avisos: d.avisos.map((a) => a.aviso),
+    avisos: d.avisos.map((a) => a.aviso).filter(esAvisoDeLinea),
     entregas: c.entregas.map((e) => ({ periodo: primerDiaDelMes(e.periodo), unidades: e.unidades, origen: "importada" as const })),
     repartos: d.repartos.map((r) => ({ ...r, entrega_periodo: primerDiaDelMes(r.entrega_periodo) })),
     recepciones: d.recepcion
@@ -1381,6 +1287,11 @@ export function argsImportarCompra(plan: PlanCompraImportar, actor: ActorImporta
   return { p_compra: payloadImportarCompra(plan), p_actor: actor };
 }
 
+/** 08n: los avisos que solo informa el importador (`AVISOS_SOLO_IMPORTADOR`) no se guardan en `compra_lineas.avisos`. */
+function esAvisoDeLinea(aviso: AvisoImportacionCompra): aviso is AvisoImportacionCompra & AvisoLineaCompra {
+  return !AVISOS_SOLO_IMPORTADOR.includes(aviso);
+}
+
 /** Agrega un aviso a una línea del reporte y del plan (lo usa el servicio para `exceso`, que se calcula con el flujo). */
 export function agregarAviso(
   resultado: ResultadoPrevisualizacion,
@@ -1388,9 +1299,10 @@ export function agregarAviso(
   aviso: AvisoImportacionCompra,
   detalle?: string,
 ): ResultadoPrevisualizacion {
+  const deLinea = esAvisoDeLinea(aviso);
   const compras = resultado.compras.map((c) => ({
     ...c,
-    lineas: c.lineas.map((l) => (l.fila === fila && !l.linea.avisos.includes(aviso) ? { ...l, linea: { ...l.linea, avisos: [...l.linea.avisos, aviso] } } : l)),
+    lineas: c.lineas.map((l) => (deLinea && l.fila === fila && !l.linea.avisos.includes(aviso) ? { ...l, linea: { ...l.linea, avisos: [...l.linea.avisos, aviso] } } : l)),
   }));
   const lineas = resultado.reporte.lineas.map((l) => (l.fila === fila && !l.avisos.includes(aviso) ? { ...l, avisos: [...l.avisos, aviso] } : l));
   return {
@@ -1464,6 +1376,7 @@ export function omitirFilasDelPlan(resultado: ResultadoPrevisualizacion, omision
       // 08k: siempre vacío (el importador ya no crea proveedores); `proveedores_por_resolver` no cambia (sus filas ya estaban omitidas).
       proveedores_a_crear: [],
       lineas: rep.lineas.filter((l) => !quitadasNuevas.has(l.fila)),
+      ...(rep.resumen === undefined ? {} : { resumen: { ...rep.resumen, fechas_leidas_como_mes: contarFechasLeidasComoMes(rep.lineas.filter((l) => !quitadasNuevas.has(l.fila))) } }),
       omitidas: [...rep.omitidas, ...omitidas].sort((a, b) => a.fila - b.fila),
       avisos: rep.avisos.filter((a) => !quitadasNuevas.has(a.fila)),
     },

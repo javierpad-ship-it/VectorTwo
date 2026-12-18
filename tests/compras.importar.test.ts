@@ -70,15 +70,16 @@ describe("el caso 13: la plantilla de seis filas", () => {
   const r = previsualizar(filasImportacionEjemplo());
   const sinResolver = previsualizar(filasImportacionEjemplo(), estadoImportacionBase(), SIN_RESOLVER);
 
-  it("con «Feria Surr» resuelta a Feria Sur deja tres líneas nuevas en dos compras y tres omitidas, sin proveedores a crear ni por resolver", () => {
-    expect(r.reporte.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
+  // 08n (§3.6, R7): la fila 4 (ALFA con AGRUPACION_MARCA = RECONOCIDO, la de ALFA) ya no es `marca_y_agrupacion`: manda MARCA y entra sin aviso.
+  it("con «Feria Surr» resuelta a Feria Sur deja cuatro líneas nuevas en dos compras y dos omitidas, sin proveedores a crear ni por resolver", () => {
+    expect(r.reporte.totales).toEqual({ recibidas: 6, procesadas: 4, omitidas: 2, nuevas: 4, iguales: 0, cambiadas: 0 });
     expect(r.reporte.omitidas.map((o) => [o.fila, o.motivo])).toEqual([
-      [4, "marca_y_agrupacion"],
       [5, "entregas_invalidas"],
       [6, "tipo_no_disponible"],
     ]);
+    expect(r.reporte.lineas.find((l) => l.fila === 4)?.avisos).toEqual([]);
     expect(r.reporte.compras_a_crear.map((c) => [c.proveedor, c.referencia, c.lineas, c.lineas_nuevas])).toEqual([
-      ["Proveedor Norte", "PO-2211", 2, 2],
+      ["Proveedor Norte", "PO-2211", 3, 3],
       ["Feria Sur", "FS-001", 1, 1],
     ]);
     expect(r.reporte.proveedores_a_crear).toEqual([]);
@@ -133,15 +134,16 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
 
   it("reimportar el mismo archivo da 0 nuevas: todas igual (hoy o mañana, no hay reloj)", () => {
     const r = previsualizar(filasImportacionEjemplo(), conExistentes());
-    expect(r.reporte.totales).toMatchObject({ nuevas: 0, iguales: 3, cambiadas: 0 });
+    // 08n: cuatro líneas (la fila 4 ya entra, §3.6).
+    expect(r.reporte.totales).toMatchObject({ nuevas: 0, iguales: 4, cambiadas: 0 });
     expect(r.compras).toEqual([]);
-    expect(r.reporte.lineas.map((l) => l.clasificacion)).toEqual(["igual", "igual", "igual"]);
+    expect(r.reporte.lineas.map((l) => l.clasificacion)).toEqual(["igual", "igual", "igual", "igual"]);
   });
 
   it("insertar una fila arriba da una sola nueva y el resto igual", () => {
     const nueva = fila({ linea_ordinal: "5", llegada: "2026-12", unidades: "100", marca: "ALFA" });
     const r = previsualizar([nueva, ...filasImportacionEjemplo()], conExistentes());
-    expect(r.reporte.totales).toMatchObject({ nuevas: 1, iguales: 3 });
+    expect(r.reporte.totales).toMatchObject({ nuevas: 1, iguales: 4 });
     expect(r.compras).toHaveLength(1);
     expect(r.compras[0].lineas.map((l) => l.clave)).toEqual(["PROVEEDOR NORTE|PO-2211|5"]);
   });
@@ -150,7 +152,7 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
     const filas = filasImportacionEjemplo();
     filas[0] = { ...filas[0], unidades: "600", entregas: "2026-11:300;2026-12:300" };
     const r = previsualizar(filas, conExistentes());
-    expect(r.reporte.totales).toMatchObject({ nuevas: 0, iguales: 2, cambiadas: 1 });
+    expect(r.reporte.totales).toMatchObject({ nuevas: 0, iguales: 3, cambiadas: 1 });
     expect(r.reporte.lineas.find((l) => l.clave === "PROVEEDOR NORTE|PO-2211|1")?.clasificacion).toBe("cambiada");
     expect(motivos(r)).toContain("cambiada_requiere_edicion");
     expect(r.compras).toEqual([]);
@@ -186,7 +188,7 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
 
   it("la fila de una compra cancelada se reimporta como nueva (la clave queda libre)", () => {
     const r = previsualizar(filasImportacionEjemplo(), { ...estadoImportacionBase(), lineas_existentes: comoExistentes(primera, "cancelada") });
-    expect(r.reporte.totales).toMatchObject({ nuevas: 3, iguales: 0 });
+    expect(r.reporte.totales).toMatchObject({ nuevas: 4, iguales: 0 });
   });
 
   it("un corte en la segunda compra: la primera queda aplicada, y al reimportar la primera es igual y la segunda nueva", () => {
@@ -196,12 +198,12 @@ describe("idempotencia por clave natural (regla 18, caso 28)", () => {
       { clave: c2.clave, ok: false, motivo: "error", mensaje: "se cortó" },
     ]);
     expect(resp.modo).toBe("aplicar");
-    expect(resp.aplicadas).toEqual([{ clave: c1.clave, compra_id: COMPRA.c12, numero: "C-000012", lineas: 2 }]);
+    expect(resp.aplicadas).toEqual([{ clave: c1.clave, compra_id: COMPRA.c12, numero: "C-000012", lineas: 3 }]);
     expect(resp.no_aplicadas).toEqual([{ clave: c2.clave, proveedor: "Feria Sur", referencia: "FS-001", motivo: "error", mensaje: "se cortó" }]);
 
     const soloPrimera = c1.lineas.map((l) => ({ clave: l.clave, huella: l.linea.huella_importacion, compra_id: COMPRA.c12, compra_numero: "C-000012", compra_estado: "confirmada" as const }));
     const r = previsualizar(filasImportacionEjemplo(), { ...estadoImportacionBase(), lineas_existentes: soloPrimera });
-    expect(r.reporte.totales).toMatchObject({ nuevas: 1, iguales: 2 });
+    expect(r.reporte.totales).toMatchObject({ nuevas: 1, iguales: 3 });
     expect(r.compras.map((c) => c.referencia)).toEqual(["FS-001"]);
   });
 
@@ -383,8 +385,11 @@ describe("clave natural y huella", () => {
 });
 
 describe("omisiones de la fila", () => {
-  it("MARCA y AGRUPACION_MARCA a la vez → marca_y_agrupacion; ninguna → sin_marca_ni_agrupacion", () => {
-    expect(motivos(previsualizar([fila({ agrupacion_marca: "RECONOCIDO" })]))).toEqual(["marca_y_agrupacion"]);
+  // 08n (§3.6, R7): MARCA manda sobre AGRUPACION_MARCA; `marca_y_agrupacion` ya no se emite.
+  it("MARCA y AGRUPACION_MARCA a la vez → manda MARCA (sin omisión); ninguna → sin_marca_ni_agrupacion", () => {
+    const misma = previsualizar([fila({ agrupacion_marca: "RECONOCIDO" })]);
+    expect(motivos(misma)).toEqual([]);
+    expect(misma.reporte.lineas[0].avisos).not.toContain("agrupacion_ignorada");
     expect(motivos(previsualizar([fila({ marca: "" })]))).toEqual(["sin_marca_ni_agrupacion"]);
   });
 
@@ -545,18 +550,21 @@ describe("entregas, recibidas y avisos de fechas", () => {
   });
 
   it("una entrega ≤ k' sin RECIBIDAS que la cubra → aviso entrega_pasada; con RECIBIDAS = 500, no", () => {
+    // 08n (§3.1, I3): la llegada 2026-08 es anterior al mes de la compra (2026-10): además, el aviso `llegada_antes_de_compra`, que solo
+    // informa el importador y no se guarda en la línea.
     const sin = previsualizar([fila({ llegada: "2026-08" })]);
-    expect(sin.reporte.lineas[0].avisos).toEqual(["entrega_pasada"]);
+    expect(sin.reporte.lineas[0].avisos).toEqual(["entrega_pasada", "llegada_antes_de_compra"]);
     expect(sin.reporte.avisos[0]).toMatchObject({ fila: 1, aviso: "entrega_pasada" });
     expect(sin.compras[0].lineas[0].linea.avisos).toEqual(["entrega_pasada"]);
-    expect(previsualizar([fila({ llegada: "2026-08", recibidas: "500" })]).reporte.lineas[0].avisos).toEqual([]);
+    expect(previsualizar([fila({ llegada: "2026-08", recibidas: "500" })]).reporte.lineas[0].avisos).toEqual(["llegada_antes_de_compra"]);
     // Con la entrega parcialmente cubierta sigue habiendo pendiente vencido.
-    expect(previsualizar([fila({ llegada: "2026-08", recibidas: "100" })]).reporte.lineas[0].avisos).toEqual(["entrega_pasada"]);
+    expect(previsualizar([fila({ llegada: "2026-08", recibidas: "100" })]).reporte.lineas[0].avisos).toEqual(["entrega_pasada", "llegada_antes_de_compra"]);
   });
 
   it("sin k' no hay entregas pasadas", () => {
     const r = previsualizar([fila({ llegada: "2026-08" })], estadoImportacionBase(), { carga_inicial: true, k_prima: null });
-    expect(r.reporte.lineas[0].avisos).toEqual([]);
+    // 08n (I3): solo el aviso de la llegada anterior a la compra; ninguna entrega pasada.
+    expect(r.reporte.lineas[0].avisos).toEqual(["llegada_antes_de_compra"]);
     expect(r.reporte.k_prima).toBeNull();
   });
 });
@@ -711,17 +719,17 @@ describe("columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b, §3.9, R21): las filas 
   it("una fila `nueva` omitida sale del plan, del reporte de líneas, de los avisos y de las cuentas, y pasa a `omitidas` con su proveedor, referencia y línea", () => {
     const r = base();
     const fuera = omitirFilasDelPlan(r, [{ fila: 2, motivo: "embarque_desconocido", detalle: "No existe el embarque 999999." }]);
-    expect(fuera.reporte.totales).toEqual({ recibidas: 6, procesadas: 2, omitidas: 4, nuevas: 2, iguales: 0, cambiadas: 0 });
+    // 08n: la fila 4 ya entra (§3.6).
+    expect(fuera.reporte.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
     expect(fuera.reporte.omitidas.map((o) => [o.fila, o.motivo])).toEqual([
       [2, "embarque_desconocido"],
-      [4, "marca_y_agrupacion"],
       [5, "entregas_invalidas"],
       [6, "tipo_no_disponible"],
     ]);
     expect(fuera.reporte.omitidas[0]).toMatchObject({ proveedor: "Proveedor Norte", referencia: "PO-2211", linea_ordinal: "2", detalle: "No existe el embarque 999999." });
-    expect(fuera.reporte.lineas.map((l) => l.fila)).toEqual([1, 3]);
-    expect(fuera.compras.map((c) => c.lineas.map((l) => l.fila))).toEqual([[1], [3]]);
-    expect(fuera.reporte.compras_a_crear.map((c) => [c.referencia, c.lineas, c.lineas_nuevas])).toEqual([["PO-2211", 1, 1], ["FS-001", 1, 1]]);
+    expect(fuera.reporte.lineas.map((l) => l.fila)).toEqual([1, 3, 4]);
+    expect(fuera.compras.map((c) => c.lineas.map((l) => l.fila))).toEqual([[1, 4], [3]]);
+    expect(fuera.reporte.compras_a_crear.map((c) => [c.referencia, c.lineas, c.lineas_nuevas])).toEqual([["PO-2211", 2, 2], ["FS-001", 1, 1]]);
   });
 
   it("si se queda sin líneas nuevas la compra desaparece, y el proveedor nuevo ya no se crea", () => {
@@ -736,12 +744,12 @@ describe("columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b, §3.9, R21): las filas 
     const nuevas = base();
     const iguales = previsualizar(filasImportacionEjemplo(), { ...estadoImportacionBase(), lineas_existentes: comoExistentes(nuevas) });
     const fuera = omitirFilasDelPlan(iguales, [{ fila: 1, motivo: "paquete_desconocido" }]);
-    expect(fuera.reporte.totales).toMatchObject({ procesadas: 3, iguales: 3, nuevas: 0, omitidas: 4 });
-    expect(fuera.reporte.lineas).toHaveLength(3);
+    expect(fuera.reporte.totales).toMatchObject({ procesadas: 4, iguales: 4, nuevas: 0, omitidas: 3 });
+    expect(fuera.reporte.lineas).toHaveLength(4);
     expect(omitirFilasDelPlan(nuevas, [])).toBe(nuevas);
     omitirFilasDelPlan(nuevas, [{ fila: 1, motivo: "embarque_desconocido" }]);
-    expect(nuevas.reporte.totales).toEqual({ recibidas: 6, procesadas: 3, omitidas: 3, nuevas: 3, iguales: 0, cambiadas: 0 });
-    expect(nuevas.compras[0].lineas).toHaveLength(2);
+    expect(nuevas.reporte.totales).toEqual({ recibidas: 6, procesadas: 4, omitidas: 2, nuevas: 4, iguales: 0, cambiadas: 0 });
+    expect(nuevas.compras[0].lineas).toHaveLength(3);
   });
 });
 

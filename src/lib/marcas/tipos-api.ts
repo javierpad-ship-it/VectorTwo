@@ -90,7 +90,56 @@ export type MarcaFila = {
   /** 02b: cuántas marcas la tienen de cabeza. */
   miembros: number;
   avisos_conjunto: AvisoConjunto[];
+  /**
+   * 08n (§4.6, `0064`): desde dónde se creó (`maestros`, `carga_venta` o `importador_compras`); nulo en las anteriores a la `0064`. Quien no edita
+   * maestros (comprador) lo recibe nulo, como `creada_por` y `creada_at`.
+   */
+  origen: OrigenMarca | null;
+  /** 08n: el nombre de quien la creó, tal como era al crearla (`marcas.usuario_nombre`). */
+  creada_por: string | null;
+  /** 08n: cuándo se creó (`created_at`); nulo para el comprador. */
+  creada_at: string | null;
 };
+
+/** 08n (`0064`): los tres caminos de alta de una marca. */
+export const ORIGENES_MARCA = ["maestros", "carga_venta", "importador_compras"] as const;
+export type OrigenMarca = (typeof ORIGENES_MARCA)[number];
+
+/**
+ * 08n (§3.3): una marca parecida al nombre que se quiere crear o al texto de una fila del importador. `cuenta_como` y `admite_lote` los calcula el
+ * servidor para los cuatro roles, también para el comprador (I5, §3.10).
+ */
+export type MarcaParecidaApi = {
+  id: string;
+  nombre: string;
+  codigo: string;
+  agrupacion: { id: string; nombre: string };
+  activo: boolean;
+  /** Si la marca es de un conjunto, la cabeza con la que cuenta en el flujo («cuenta como ALFA»); si no, null. */
+  cuenta_como: string | null;
+  /** Si sirve para una fila UNA_MARCA (modalidad efectiva al barrer o mixta de su unidad). */
+  admite_lote: boolean;
+  /** 0 a 1, dos decimales. */
+  similitud: number;
+  /** «BRISA» dentro de «BRISA KIDS», parecido por bigramas, o el mismo código con otro nombre (I6). */
+  motivo: "contiene" | "similar" | "mismo_codigo";
+};
+
+/** 08n: `POST /api/marcas/alta-rapida`. Solo nombre y agrupación; `confirmar_parecida` = «No, es una marca nueva». */
+export type AltaRapidaMarcaCuerpo = { nombre: string; agrupacion_marca_id: string; confirmar_parecida?: boolean };
+
+/** 08n: la marca que ya existe con ese nombre (`409 marca_existente`). */
+export type MarcaExistenteApi = { id: string; nombre: string; agrupacion: { id: string; nombre: string }; activo: boolean };
+
+/**
+ * 08n: los `409` de `POST /api/marcas/alta-rapida` (`{ error, codigo, ... }`): `marca_existente` trae `marca`; `marca_parecida`, `parecidas`;
+ * `codigo_en_uso` trae `marca` (la dueña del código). Los demás (`marca_generica`, `agrupacion_inactiva`, `marca_cambio`) solo el texto.
+ */
+export type ErrorAltaRapidaMarcaApi =
+  | { error: string; codigo: "marca_existente"; marca: MarcaExistenteApi }
+  | { error: string; codigo: "marca_parecida"; parecidas: MarcaParecidaApi[] }
+  | { error: string; codigo: "codigo_en_uso"; marca: MarcaExistenteApi }
+  | { error: string; codigo: "marca_generica" | "agrupacion_inactiva" | "marca_cambio" | "demasiadas_solicitudes" };
 
 export type CrearMarcaCuerpo = {
   nombre: string;

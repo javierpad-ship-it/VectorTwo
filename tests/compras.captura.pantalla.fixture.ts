@@ -72,6 +72,9 @@ export function marca(id: string, nombre: string, extra: Partial<MarcaFila> = {}
     unidad_marca_id: id,
     miembros: 0,
     avisos_conjunto: [],
+    origen: null,
+    creada_por: null,
+    creada_at: null,
     ...extra,
   };
 }

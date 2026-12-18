@@ -414,7 +414,8 @@ describe("Importar compras", () => {
 
   it("la previsualización muestra compras, líneas con su clasificación y las omitidas con su motivo (08k: el proveedor no registrado se omite, no se crea)", () => {
     const h = html(createElement(ReporteImportacionCompras, { titulo: "3. Previsualización", reporte: reporteImportacionEjemplo("previsualizar"), nombreArchivo: "compras.xlsx" }));
-    for (const t of ["Se crearán", "Feria Surr", "Compras (1)", "Líneas (2)", "Nueva", "Filas con errores (4)", "Marca y agrupación a la vez", "Entregas inválidas", "Tipo no disponible todavía", "El proveedor no está en Proveedores", "NO se cargarán"]) expect(h, t).toContain(t);
+    // 08n (§3.6): la fila 4 del ejemplo ya entra (manda MARCA): tres líneas y tres filas con errores, sin «Marca y agrupación a la vez».
+    for (const t of ["Se crearán", "Feria Surr", "Compras (1)", "Líneas (3)", "Nueva", "Filas con errores (3)", "Entregas inválidas", "Tipo no disponible todavía", "El proveedor no está en Proveedores", "NO se cargarán"]) expect(h, t).toContain(t);
     expect(h).not.toContain("Proveedores que se crearán");
   });
 

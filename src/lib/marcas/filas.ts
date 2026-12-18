@@ -9,7 +9,7 @@ import {
   type AvisosDeConjunto,
   type MiembroParaAvisos,
 } from "./conjuntos/reglas";
-import type { AgrupacionMarcaEmbebida, AvisoConjunto, MarcaFila, Modalidad } from "./tipos-api";
+import { ORIGENES_MARCA, type AgrupacionMarcaEmbebida, type AvisoConjunto, type MarcaFila, type Modalidad, type OrigenMarca } from "./tipos-api";
 
 /**
  * Arma las filas de `/api/marcas` con lo de 02b (modalidad, asignaciones por
@@ -23,6 +23,8 @@ export type MarcaLeida = Tables<"marcas"> & { agrupacion_marca: AgrupacionMarcaE
 export type ConteoAsignaciones = { asignados: number; vigentes: number };
 
 const modalidadDe = (v: string | null): Modalidad | null => (v === "por_gml" || v === "barrido" ? v : null);
+/** 08n: `marcas.origen` (nulo en las marcas de antes de la `0064`). */
+const origenDe = (v: string | null | undefined): OrigenMarca | null => ((ORIGENES_MARCA as readonly string[]).includes(v ?? "") ? (v as OrigenMarca) : null);
 
 /**
  * `todas` debe traer TODAS las marcas (activas e inactivas): la unidad, los
@@ -80,6 +82,10 @@ export function armarFilasMarcas(
       unidad_marca_id: unidad.unidad_marca_id,
       miembros: miembros.get(m.id)?.length ?? 0,
       avisos_conjunto: [...avisos].sort((a, b) => compararNombre(a, b)),
+      // 08n (§4.6): la autoría. `perfil_id` no sale: basta el nombre guardado al crear.
+      origen: origenDe(m.origen),
+      creada_por: m.usuario_nombre ?? null,
+      creada_at: m.created_at,
     };
   });
 }
@@ -90,7 +96,7 @@ export function armarFilasMarcas(
  * para no romper el contrato de `MarcaFila`: modalidad, conjunto y GML quedan
  * como si la marca no los tuviera, y la unidad es ella misma. `tratamiento_especial` y `nota_tratamiento` también son configuración
  * de planificación (si la marca se trata aparte y por qué): el comprador los recibe en `false` y `null`. Ninguna pantalla del
- * comprador los lee (las de marcas son de Maestros, solo planificación).
+ * comprador los lee (las de marcas son de Maestros, solo planificación). 08n: la autoría (`origen`, `creada_por`, `creada_at`), en `null`.
  */
 export function sinConfiguracionDePlanificacion(fila: MarcaFila): MarcaFila {
   return {
@@ -106,5 +112,9 @@ export function sinConfiguracionDePlanificacion(fila: MarcaFila): MarcaFila {
     unidad_marca_id: fila.id,
     miembros: 0,
     avisos_conjunto: [],
+    // 08n (§4.6): el comprador no necesita la autoría de las marcas.
+    origen: null,
+    creada_por: null,
+    creada_at: null,
   };
 }

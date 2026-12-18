@@ -45,6 +45,23 @@ const tratamientoEspecial = z.boolean("tratamiento_especial debe ser verdadero o
  */
 export const modalidadTratamiento = z.enum(["por_gml", "barrido", "mixta"], MENSAJE_MODALIDAD_INVALIDA);
 
+/**
+ * 08n (§3.3): `POST /api/marcas/alta-rapida`, el alta acotada de una marca para quien importa (los cuatro roles). Solo nombre (normalizado,
+ * como en M1/M2) y agrupación; `confirmar_parecida` = «No, es una marca nueva». ESTRICTO: código, tratamiento especial, nota, modalidad y
+ * conjunto son configuración de planificación (del planner, en Maestros) y dan `400`. El código se deriva del nombre (`derivarCodigo`).
+ */
+export const altaRapidaMarcaSchema = z
+  .strictObject(
+    {
+      nombre,
+      agrupacion_marca_id: uuid,
+      confirmar_parecida: z.boolean("confirmar_parecida debe ser verdadero o falso.").default(false),
+    },
+    { error: "Aquí solo se elige el nombre y la agrupación de la marca: lo demás lo configura un planner en Maestros." },
+  )
+  .transform(derivarCodigo);
+export type AltaRapidaMarca = z.output<typeof altaRapidaMarcaSchema>;
+
 export const crearMarcaSchema = z
   .object({
     nombre,

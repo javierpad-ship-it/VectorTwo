@@ -24,6 +24,7 @@ import type { MotivoResolverGml } from "@/lib/arbol/tipos";
 import type { FotoLineaApi } from "@/lib/fotos/tipos-api";
 import type { AgrupadorImportacionCompraApi, MotivoOmisionCompraAgrupador, ProximoHitoApi, TramoLineaTiempoApi, ViajeResumenApi } from "./agrupadores/tipos-api";
 import type { CausaFecha } from "./agrupadores/tipos";
+import type { MarcaParecidaApi } from "@/lib/marcas/tipos-api";
 import type {
   AccionEtapa,
   AccionEvento,
@@ -776,11 +777,26 @@ export type MotivoOmisionCompra =
   | "proveedor_sin_contacto"
   | "proveedor_no_registrado"
   | "resolucion_invalida"
+  // 08n (§3.4): una corrección hecha en pantalla que ya no vale (la marca se desactivó, el embarque se canceló, la fila no coincide…).
+  | "correccion_invalida"
   // Columnas VIAJE, EMBARQUE y PAQUETE (ficha 08b, §3.9): el importador no crea agrupadores.
   | MotivoOmisionCompraAgrupador;
 
-/** Avisos que no bloquean (`sin_reparto` es omisión en `0.13.0` y aviso desde `0.13.1`). */
-export type AvisoImportacionCompra = "sin_reparto" | "entrega_pasada" | "directo_con_regla" | "directo_sin_regla" | "exceso" | "miembro_resuelto";
+/**
+ * Avisos que no bloquean (`sin_reparto` es omisión en `0.13.0` y aviso desde `0.13.1`). 08n: `fecha_leida_como_mes` (una fecha que admitía otra
+ * lectura se tomó como su mes, §3.1), `llegada_antes_de_compra` (una entrega antes del mes de la compra) y `agrupacion_ignorada` (la columna vieja
+ * AGRUPACION_MARCA no coincide con la agrupación de la marca: manda la marca, §3.6). `marca_y_agrupacion` ya no se emite.
+ */
+export type AvisoImportacionCompra =
+  | "sin_reparto"
+  | "entrega_pasada"
+  | "directo_con_regla"
+  | "directo_sin_regla"
+  | "exceso"
+  | "miembro_resuelto"
+  | "fecha_leida_como_mes"
+  | "llegada_antes_de_compra"
+  | "agrupacion_ignorada";
 
 export type FilaOmitidaCompra = {
   /** Número de fila del archivo (1-based). */
@@ -792,6 +808,8 @@ export type FilaOmitidaCompra = {
   linea_ordinal: string;
   /** Solo en `linea_repetida`: la primera aparición de la misma clave. */
   fila_original?: number;
+  /** 08n (§3.7): otras familias corregibles en pantalla que también fallan en esta fila (además del motivo principal). */
+  tambien?: CampoCorregible[];
 };
 
 export type LineaImportacionApi = {
@@ -811,6 +829,8 @@ export type LineaImportacionApi = {
   avisos: AvisoImportacionCompra[];
   /** Solo `cambiada`: qué cambió, en castellano («unidades 500 → 600»). */
   cambios: string[];
+  /** 08n: la línea entra gracias a estas correcciones hechas en pantalla (ausente si ninguna). */
+  corregida?: CampoCorregible[];
 };
 
 export type CompraImportacionApi = {
@@ -903,7 +923,96 @@ export type ReporteImportacionComprasApi = {
   agrupadores?: AgrupadorImportacionCompraApi[];
   /** Qué hizo la columna `OC` por compra (08b-1b §3.7). Vacío si el archivo no la usa; opcional en el tipo por los fixtures de M8. */
   oc?: OcImportacionApi[];
+  /**
+   * 08n (§3.5): los grupos de filas con un error que se corrige en pantalla (lote por texto o una fila). La API los manda SIEMPRE (vacío si no
+   * hay); opcionales en el tipo por los fixtures de M8, como `agrupadores`.
+   */
+  por_corregir?: PorCorregirApi[];
+  /** 08n: qué correcciones del cuerpo se aplicaron y cuáles se descartaron (ya no valían). Siempre presente en la respuesta. */
+  correcciones?: { aplicadas: CorreccionAplicadaApi[]; descartadas: CorreccionDescartadaApi[] };
+  /** 08n (I7): las celdas que el servidor reescribió (correcciones y proveedores resueltos), para armar el archivo corregido. Siempre presente. */
+  celdas_corregidas?: CeldaCorregidaApi[];
+  /** 08n (§3.1): cuántas líneas llevan el aviso `fecha_leida_como_mes` (la pantalla lo resume en una línea). Siempre presente. */
+  resumen?: { fechas_leidas_como_mes: number };
 };
+
+// ─── 08n: correcciones en pantalla del importador (§3.2 a §3.5) ───
+
+/** Las familias de campos que se corrigen en pantalla. */
+export const CAMPOS_CORREGIBLES = ["marca", "gml", "llegada", "entregas", "viaje", "embarque"] as const;
+export type CampoCorregible = (typeof CAMPOS_CORREGIBLES)[number];
+
+/** Las columnas del archivo de compras (claves de `CAMPOS_COMPRAS`): las que puede reescribir una corrección o una resolución de proveedor. */
+export type CampoArchivoCompra =
+  | "proveedor"
+  | "marca"
+  | "agrupacion_marca"
+  | "genero"
+  | "mundo"
+  | "linea"
+  | "equivalencia"
+  | "llegada"
+  | "entregas"
+  | "viaje"
+  | "embarque"
+  | "paquete";
+
+/** Cuarteta de textos de GML tal como vino en el archivo. */
+export type TextosGmlApi = { genero: string; mundo: string; linea: string; equivalencia: string };
+
+/** Dónde aplica un grupo: por valor (lote), por valor y mes (embarque) o por fila. */
+export type DondePorCorregirApi = { valor: string | TextosGmlApi } | { valor: string; mes: Mes | null } | { fila: number; referencia: string; linea_ordinal: string };
+
+type PorCorregirBase = {
+  /** Estable entre vistas previas del mismo archivo: `${campo}|${clave normalizada}` o `${campo}|fila:N` (embarque: `embarque|CODIGO|aaaa-mm`). */
+  clave: string;
+  donde: DondePorCorregirApi;
+  /** Filas del archivo que esperan esta corrección (ordenadas). */
+  filas: number[];
+  /** El motivo que comparten (el de la primera fila si difieren). */
+  motivo: MotivoOmisionCompra;
+  /** En castellano, para la tarjeta. */
+  detalle: string;
+};
+
+/** Un grupo de filas con el mismo problema corregible (§3.5). */
+export type PorCorregirApi = PorCorregirBase &
+  (
+    | {
+        campo: "marca";
+        tipo_linea: "especifica" | "barrer_marca" | "mixto";
+        agrupacion_del_archivo: { id: string; nombre: string } | null;
+        parecidas: MarcaParecidaApi[];
+        existente_inactiva: { id: string; nombre: string } | null;
+      }
+    | {
+        campo: "gml";
+        reconocido: { genero_id: string | null; mundo_id: string | null; linea_id: string | null };
+        sugerencias: { genero_mundo_linea_id: string; equivalencia_id: string | null; ruta: string; similitud: number }[];
+      }
+    | { campo: "llegada"; sugerencia: Mes | null }
+    | { campo: "entregas"; unidades: number | null; texto: { llegada: string; entregas: string }; sugerencia: { periodo: Mes; unidades: number | null }[]; con_embarque: boolean }
+    | {
+        campo: "viaje";
+        parecidos: { id: string; codigo: string; nombre: string; estado: string }[];
+        crear: { codigo: string | null; fecha_inicio: string | null };
+      }
+    | {
+        campo: "embarque";
+        /** El mes de las filas: es parte de la clave del grupo (B1). */
+        mes: Mes | null;
+        /** Pares (embarque, paquete abierto o ninguno) cuyo mes de destino es el de las filas (I8). */
+        candidatos: { id: string; codigo: string; nombre: string; mes_destino: Mes; viaje: { id: string; codigo: string } | null; paquete: { id: string; codigo: string } | null }[];
+        crear: { codigo: string | null; fecha_ingreso_cd: string | null; viaje_id: string | null };
+        /** `true` si alguna fila del grupo traía PAQUETE (se vacía al cambiar de embarque sin elegir uno del nuevo). */
+        con_paquete: boolean;
+      }
+  );
+
+export type CorreccionAplicadaApi = { clave: string; campo: CampoCorregible; antes: string; despues: string; filas: number };
+export type CorreccionDescartadaApi = { clave: string; campo: CampoCorregible; detalle: string };
+/** Una celda que el servidor reescribió (I7): fila del archivo, columna (`CAMPOS_COMPRAS`) y el valor nuevo. Solo las que cambiaron. */
+export type CeldaCorregidaApi = { fila: number; campo: CampoArchivoCompra; valor: string };
 
 // ─── Cuerpos de petición (tipos de pantalla; los esquemas están en `esquemas.ts`) ───
 

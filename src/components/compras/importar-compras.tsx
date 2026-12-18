@@ -73,6 +73,9 @@ const ETIQUETA_AVISO: Record<AvisoImportacionCompra, string> = {
   directo_sin_regla: "directo sin regla de intercompany",
   exceso: "deja el IMI sobre el máximo (informativo)",
   miembro_resuelto: "miembro de agrupación resuelto",
+  fecha_leida_como_mes: "una fecha se leyó como su mes",
+  llegada_antes_de_compra: "la llegada es anterior al mes de la compra: revisa la fecha",
+  agrupacion_ignorada: "la agrupación de la fila no es la de la marca: se usa la de la marca",
 };
 
 /** `id` del resumen de la vista previa: adonde va el foco tras una resolución si ya no queda el bloque «Proveedores por resolver». */

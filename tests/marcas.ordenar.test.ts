@@ -31,6 +31,9 @@ function marca(nombre: string, agr: keyof typeof AGR, extra: Partial<MarcaFila> 
     unidad_marca_id: nombre,
     miembros: 0,
     avisos_conjunto: [],
+    origen: null,
+    creada_por: null,
+    creada_at: null,
     ...extra,
   };
 }
