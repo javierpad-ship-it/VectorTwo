@@ -9,7 +9,7 @@
 >   3. **Corregir en pantalla, sin volver a subir el archivo**, estos campos de las filas con error: **Marca** (elegir una parecida o crear la nueva con su agrupación), **Entregas o llegada** (un editor de mes y unidades), **Género, mundo y línea** (listas en cascada) y **Viaje y embarque**, que también tienen que poder **crearse** desde el importador.
 > - **Numeración fija (la da el coordinador):** ficha `08n`; **decisiones 540 en adelante** (la 08m usa de la 526 a la 539); **hito BH** del checklist; commits `M8:`.
 > - **Versión:** la siguiente menor libre al cerrar, con la etiqueta `· Importador` (sin «M8»: `tests/ux10.textos.test.ts` lo prohíbe en `src/`). Hoy la 08m tiene reservada la `0.38.0 · Embarques`, así que esta sería la **`0.39.0 · Importador`**. Si esta se publica antes que la 08m, toma la `0.38.0` y la 08m corre a la siguiente.
-> - **Una migración pequeña**, con marcador **`08N1`** (§2.2): tres columnas de autoría en `marcas`. El número es el siguiente libre al construir: hoy, con la `0062` tomada por la 08m (`0.38.0 · Embarques`), sería la `0063`. **No hay funciones SQL nuevas** ni tablas nuevas.
+> - **Una migración pequeña**, con marcador **`08N1`** (§2.2): tres columnas de autoría en `marcas`. El número es el siguiente libre al construir: hoy, con la `0062` tomada por la 08m (`0.38.0 · Embarques`) y la `0063` por la 08l2 (`0.38.1 · Temporada`), sería la `0064`. **No hay funciones SQL nuevas** ni tablas nuevas.
 > - **Sin datos reales.** Proveedores de los fixtures («Proveedor Norte», «Feria Sur», «Taller Lima Centro») y dos inventados para los ejemplos, «Textiles del Sur» y «Confecciones Pacífico». Marcas inventadas: «BRISA» (la que no existe), «BRISSA» y «BRISA KIDS» (las que existen y se parecen), «ALFA». Usuarios: admin A, planner P, comprador C1 y gerente de compras G.
 > - **Base real.** El arquitecto no consultó `vector-two`. El revisor sí, en solo lectura (nunca `lukers-compras`), y las cifras que usa la ficha salen de ahí: 536 marcas ya normalizadas, sin duplicados de nombre al normalizar ni al quitar signos; 7 de ellas con un código distinto del que se deriva de su nombre; 5 agrupaciones de marca activas. Si `datos` quiere medir algo más en la T1 (cuántas filas por archivo), es de solo lectura.
 > - **Vector-One** no tenía corrección en pantalla: allí se corregía el Excel y se volvía a subir, que es justo lo que Javier quiere evitar. No aporta modelo.
@@ -72,7 +72,7 @@ Además, el importador acepta las formas en que la gente escribe de verdad (una 
 
 Un viaje o un embarque sin compras es normal (se crean antes de comprar) y se cancela si sobra. Una marca sin compras queda a la vista del planner con el chip «Creadas al importar» (§4.6) y se elimina desde Maestros si no tiene referencias (M2).
 
-### 2.2 Migración `08N1_autoria_marcas.sql` (número libre al construir; hoy, `0063`)
+### 2.2 Migración `08N1_autoria_marcas.sql` (número libre al construir; hoy, `0064`)
 
 Javier abre el alta de marcas a los cuatro roles. Hoy no se sabe quién creó una marca ni desde dónde, así que el planner no podría revisar las que creen los compradores. Tres columnas nullable en `marcas`:
 
@@ -770,7 +770,7 @@ Se construye con estas si nadie dice otra cosa. Ninguna contradice sus respuesta
 - **546 · Corrección en lote por texto igual, solo sobre las filas que fallan.** Una corrección vale para las filas con el mismo texto normalizado **que fallan por ese campo**; las que entran bien no se tocan. El embarque se corrige por código y mes, y al cambiarlo se vacía PAQUETE salvo que se elija un paquete abierto del embarque nuevo. `entregas_con_embarque` se corrige solo en el editor de entregas, por fila. Las celdas vacías se corrigen por fila (con un atajo para toda una compra); una corrección por fila manda sobre la del lote y se aplica antes.
 - **547 · Varios problemas por fila.** El motivo principal sigue siendo el primero, y `tambien` lista las demás familias corregibles de la fila, para corregirlas en una pasada. El diagnóstico ve los agrupadores (catálogo cargado una vez), reutiliza los pasos del importador y decide a qué filas se aplica una corrección por valor.
 - **548 · Re-previsualización automática con espera de 800 ms, hasta 2 000 filas** (por encima, [Revisar de nuevo (n)]); solo se pinta la respuesta más reciente; aviso al salir con correcciones sin aplicar.
-- **549 · Versión menor `· Importador` (la siguiente libre al cerrar: `0.39.0` si la 08m sale antes), hito BH, migración `08N1` (hoy `0063`), sin funciones SQL nuevas; se construye después de la 08m.**
+- **549 · Versión menor `· Importador` (la siguiente libre al cerrar: `0.39.0` si la 08m sale antes), hito BH, migración `08N1` (hoy `0064`), sin funciones SQL nuevas; se construye después de la 08m.**
 
 ## 11. Riesgos
 

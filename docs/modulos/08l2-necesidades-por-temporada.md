@@ -1,6 +1,8 @@
 # 08l2 · Necesidades de compra: líneas de temporada que se agotan
 
-> **Estado: especificación** del `arquitecto` (opus), 2026-12-17. Primera versión sobre HEAD `5c54373`; **ajustada el mismo día** sobre `3c2427d` (vigente `0.37.2 · Fechas`) con la revisión independiente (§12) y la segunda tanda de respuestas de Javier. Sin construir. Ajusta la ficha `08l` (Necesidades de compra por IMI, publicada en `0.37.0 · Necesidades`) sin reescribirla: lo que no se nombra aquí sigue como dice la 08l, con su §13.
+> **Estado: construida y publicada en `0.38.1 · Temporada`** (2026-12-18). Migración `0063` (marcador `08L2`) aplicada en Vector2 el 2026-12-17 con `execute_sql`: poscondiciones en verde, `md5(prosrc)` de `guardar_parametros_necesidades` igual al del repo, registro en `migraciones_aplicadas` y la versión 1 de `necesidades_parametros` con `fin_verano` 4, `fin_invierno` 9 y `objetivo_fuera` 5.0. QA con H1 a H5 corregidos y seguridad sin hallazgos altos (los menores, corregidos): ver §13. Decisiones 550 a 559 registradas en `docs/DECISIONES.md`. **Falta el hito BI** con Javier (`docs/pruebas/cowork-checklist.md`), que además confirma o veta los valores por defecto de §13 (mayoría en las mixtas, venta baja con 0 en la temporada siguiente, `repf = min(reposición, objetivo fuera)` y cambio de marca visible al renovarse la caché del Flujo).
+>
+> Historia de la especificación: del `arquitecto` (opus), 2026-12-17. Primera versión sobre HEAD `5c54373`; **ajustada el mismo día** sobre `3c2427d` (vigente `0.37.2 · Fechas`) con la revisión independiente (§12) y la segunda tanda de respuestas de Javier. Ajusta la ficha `08l` (Necesidades de compra por IMI, publicada en `0.37.0 · Necesidades`) sin reescribirla: lo que no se nombra aquí sigue como dice la 08l, con su §13.
 >
 > - **Pedido de Javier (2026-12-17, textual):** «Hay un error. Cuando calculas la necesidad de compras hay que tener en cuenta dos cosas. Uno, que las líneas de invierno y verano tienen que agotarse en la temporada. Entonces, por ejemplo, camisas manga corta, ya en marzo no me tiene que pedir una recompra, me tiene que pedir que se agote en abril. Y mantener la venta estacional de los meses siguientes. Y por otro lado, yo no quiero mantener IMI 6 siempre. Lo que yo quiero hacer es, cuando llegue a IMI 3, comprar para IMI 6. Luego vuelvo a llegar a IMI 3, vuelvo a comprar para llegar a IMI 6, luego bajo y así sucesivamente.»
 > - **Sus respuestas (mandan sobre todo lo demás; la segunda tanda reemplaza a la primera donde chocan):**
@@ -617,16 +619,16 @@ Las cifras de F-T1 a F-T8 están comprobadas a mano con R1 a R7 y R32 a R36. Las
 
 ### 6.1 Antes de construir y antes de pedir el hito
 
-- [ ] **T0 de datos, ANTES de construir** (solo `select` sobre `vector-two`, proyecto `tzjsxzmsvvhxyiooihyq`; nunca `lukers-compras`). Este ajuste no pudo consultarla y lo deja como comprobación de la construcción. Sobre la proyección que lee el Flujo, por GMLam (`gml_id` × `agrupacion_marca_id`):
+- [x] **T0 de datos, ANTES de construir** (hecha: 0 GMLam mixtas, ver §13) (solo `select` sobre `vector-two`, proyecto `tzjsxzmsvvhxyiooihyq`; nunca `lukers-compras`). Este ajuste no pudo consultarla y lo deja como comprobación de la construcción. Sobre la proyección que lee el Flujo, por GMLam (`gml_id` × `agrupacion_marca_id`):
   - cuántas GMLam y cuánta venta proyectada quedan en Verano, Invierno y Todo el año con R30;
   - cuántas tienen filas de marcas distintas (mezcla), cuánta venta suman y cuántas cambiarían de temporada entre «mayoría» y «la más grande»;
   - que las líneas que Javier nombró (camisas manga corta, polos y shorts) salgan Verano;
   - cuántas filas activas tienen `proyeccion_filas.temporada` distinta de la marca de hoy de su agrupación (marcas cambiadas después del cálculo).
 
   Se entrega a Javier **fuera del repo**. Si la mezcla pasa del 5 % de la venta, se le vuelve a preguntar por la decisión 550 antes de construir.
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build`, en verde.
-- [ ] Las pruebas de la 08l (C-1 a C-10, I-1 a I-6, N-1 a N-6, V-1 a V-8, X-1 y X-2, A-1 a A-7, P-1 y E-1) pasan **sin tocar sus expectativas** (R39). Solo se permite adaptar la forma del fixture a la nueva firma. X-3 y X-4 se actualizan como dice §4.7.
-- [ ] Pruebas nuevas:
+- [x] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build`, en verde (cierre del 2026-12-18).
+- [x] Las pruebas de la 08l (C-1 a C-10, I-1 a I-6, N-1 a N-6, V-1 a V-8, X-1 y X-2, A-1 a A-7, P-1 y E-1) pasan **sin tocar sus expectativas** (R39). Solo se permite adaptar la forma del fixture a la nueva firma. X-3 y X-4 se actualizan como dice §4.7.
+- [x] Pruebas nuevas (las V de temporada, en `tests/necesidades.vista-temporada.test.ts`; más C-21 y X-4b de QA):
   - `necesidades.calculo`: C-11 a C-20 e I-7 a I-9;
   - `necesidades.temporada`: D-1 a D-8;
   - `necesidades.insumos` (o `necesidades.temporada`): N-7;
@@ -635,15 +637,15 @@ Las cifras de F-T1 a F-T8 están comprobadas a mano con R1 a R7 y R32 a R36. Las
   - `necesidades.esquemas`: los parámetros nuevos de la URL y del `PUT`;
   - `necesidades.api`: A-8 y A-9;
   - `necesidades.excel`: X-5 a X-7, con el evaluador ampliado (`MIN` y `MOD` de Excel).
-- [ ] I-8, propiedad con 1,000 casos de temporada y semilla fija:
+- [x] I-8, propiedad con 1,000 casos de temporada y semilla fija:
   - en los meses fuera de temporada, la sugerida es la de R36 y `venta3_baja(j) ≤ venta3(j)`;
   - en temporada, `sugerida(j) ≤ cantidad de R5`, y si `tope(j) = 0`, `sugerida(j) = 0`;
   - `recortada` contiene exactamente los meses con `0 < tope(j) < cantidad de R5`;
   - tras cada sugerida recortada, el mínimo del camino sin piso desde `j` hasta `F(j)`, sin más sugeridas, está en `[−0.5 − EPS, 0.5 + EPS]`;
   - ningún mes está a la vez en `recortada` y en `cubre_fin`;
   - ningún mes está a la vez en `quiebre` y en `cubre_fin`, y todo mes «cubre» tiene `base(j) ≥ 0`.
-- [ ] I-6 (tiempo) sigue por debajo de 200 ms con 2,000 GMLam × 24 meses, **todas de temporada**.
-- [ ] Migración `0063` aplicada a `vector-two` (nunca a `lukers-compras`), con su humo en verde:
+- [x] I-6 (tiempo) sigue por debajo de 200 ms con 2,000 GMLam × 24 meses, **todas de temporada**.
+- [x] Migración `0063` aplicada a `vector-two` el 2026-12-17 con `execute_sql` (poscondiciones en verde, `md5(prosrc)` igual al del repo, registro en `migraciones_aplicadas`) (nunca a `lukers-compras`), con su humo en verde:
   - las tres columnas existen y las filas viejas quedan con 4, 9 y 5.0;
   - los `check` rechazan 0 y 13 en los fines, y 0.9 y 12.1 en `objetivo_fuera`;
   - un `update` de `fin_verano` falla y el `truncate` sigue fallando;
@@ -651,11 +653,11 @@ Las cifras de F-T1 a F-T8 están comprobadas a mano con R1 a R7 y R32 a R36. Las
   - sin las claves nuevas conserva las de la vigente;
   - `flujo_huella_base()` es la misma antes y después de guardar;
   - correr la migración dos veces no falla.
-- [ ] Tipos regenerados en `src/lib/supabase/database.types.ts`.
+- [x] Tipos en `src/lib/supabase/database.types.ts`: escritos a mano antes de aplicar y marcados como aplicados al cerrar; la deriva la comprueba `tests/integracion/deriva-tipos.int.test.ts`.
 - [ ] Medido en producción:
   - la respuesta crece menos de 50 KB;
   - el Excel con todas las GMLam se arma en menos de 15 s (si no, se aplica la mitigación del riesgo 4).
-- [ ] `seguridad` (sonnet) sin hallazgos altos y `pruebas` (haiku) en VERDE o ÁMBAR justificado.
+- [ ] `seguridad` (sonnet) sin hallazgos altos (cumplido: los menores, corregidos en §13) y `pruebas` (haiku) en VERDE o ÁMBAR justificado (después del push).
 
 ### 6.2 Hito con Javier: sección **BI** de `docs/pruebas/cowork-checklist.md`
 
@@ -849,6 +851,8 @@ Construida el 2026-12-17 en tres commits (datos; cálculo y API; pantalla). Lo q
 - **H4 · Fila 13 de Resumen.** Los 12 nombres definidos suben una fila: `B1:B12` (Objetivo en `B1` … InicioInvierno en `B12`). La fila 13 queda solo para los totales, con el rótulo de nuevo en `A13` (como en la 08l); el título del libro pasa a `J1`, encima de la base, la fecha, los filtros y las notas. La cabecera (fila 14) y la tabla (desde la fila 15) no se mueven, ni las letras de las fórmulas (`I15`, `$M$15`, `$H$15`): las fórmulas leen los nombres, no las direcciones. Prueba X-4b.
 - **H5 · Gráfico del panel.** La banda se dibuja por tramos: en los meses fuera de temporada va entre `repf` y `objetivo_fuera` (sobre la venta baja, la misma base que el IMI de esos meses); el tope del eje mira el objetivo mayor. La leyenda suma «; fuera de temporada, entre 3.0 y 5.0 sobre la venta baja» cuando hay meses fuera de temporada en el gráfico.
 - **Seguridad · correcciones de sesión.** `leerCorrecciones`, `conCorreccion` y `sinCorreccion` devuelven mapas sin prototipo (`Object.create(null)`), y la lectura de una corrección pasa por `correccionDe` (`Object.hasOwn`): una clave `__proto__` o `constructor` de `sessionStorage` queda como dato propio y nunca toca ni lee `Object.prototype`.
+
+**Cierre (2026-12-18).** La `0063` se aplicó en Vector2 el 2026-12-17 con `execute_sql`, después de las correcciones de QA y seguridad: poscondiciones en verde, `md5(prosrc)` de `guardar_parametros_necesidades` igual al del repo (`c06110a5799fcbe0fd320cd74fee2ecb`), fila en `migraciones_aplicadas` y la versión 1 de `necesidades_parametros` con 4, 9 y 5.0. El encabezado de `database.types.ts` pasó de «provisional» a «aplicada». Se publica como `0.38.1 · Temporada`, con las decisiones 550 a 559 en `docs/DECISIONES.md` y el hito en la sección BI del checklist. La ficha 08l lleva una línea en su cabecera que apunta a esta.
 
 ## 14. Preguntas abiertas
 

@@ -254,7 +254,7 @@ describe("M6b pantallas (frontend): nada de lo retirado, y los contratos de la v
   });
 
   it("solo hay una versión vigente (0.37.2 · Fechas)", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.38.0 · Embarques"');
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.38.1 · Temporada"');
   });
 });
 

@@ -1,7 +1,11 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.38.0 · Embarques`** (desde su publicación; antes `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.38.1 · Temporada`** (desde su publicación; antes `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.38.1 · Temporada** (solo Necesidades de compra; las demás pantallas no cambian ninguna cifra):
+  - **Líneas de temporada.** Las de verano e invierno (según la marca de su agrupación de estacionalidad) ya no piden en el último tramo de la temporada más de lo que falta para agotarse al fin (verano en abril, invierno en septiembre): los meses dicen «hasta abr» o «cubre hasta abr». Fuera de temporada se reponen a IMI 5 de su venta baja, con «fuera de temp.». Las de todo el año dan lo mismo que en la 0.37.0.
+  - **Pantalla:** bloque plegado «Líneas de temporada» en la barra (interruptor «Agotar las líneas de temporada», fines de verano e invierno e IMI objetivo fuera de temporada), línea gris que explica el diente de sierra, columna y chip «Temporada», filtro y «Agrupar por › Temporada», línea «Sin agotar… serían N u» en el KPI «Total sugerido», «Tratar como» en el panel y parámetros de temporada en el Excel.
+  - **Pruebas nuevas NEC-08 a NEC-12**; **cambiadas** GEN-01, GEN-02, XLS-18 y la versión de §7. El hito con Javier es la sección BI del checklist; «Guardar como predeterminados» sigue sin probarse en producción (NEC-06).
 - **Qué cambió en la 0.38.0 · Embarques** (Viajes y embarques; ninguna cifra cambia sin que alguien mueva o parta): botón «Mover o partir…» en cada tarjeta de embarque con algo por ingresar, en la cabecera del detalle y al marcar filas de sus asignaciones, para los cuatro roles. «Mover OC a otro embarque» lleva la OC entera (todas sus líneas, de todos los paquetes) a otro embarque planificado o en tránsito; «Partir ingreso» pasa una parte a otra tanda del mismo contenedor, con su propia fecha de ingreso al stock, o a un embarque nuevo que nace planificado. Los dos piden causa y motivo y no se aplican sin vista previa. Su recorrido completo es la sección BG del checklist (escribe datos: solo con nombres «PRUEBA BG»).
 - **Qué cambió en la 0.37.2 · Fechas**: en el detalle de un embarque, la tarjeta «Programación de fechas» (los cinco hitos, con «Cambiar fechas») es la segunda, justo debajo de la cabecera.
 - **Qué cambió en la 0.37.1 · Selección**: en «Viajes y embarques › Sin agrupador» y en el detalle de un viaje, la casilla del encabezado de cada tabla marca de una vez todo lo filtrado; «Asignar a embarque… (n)» cuenta solo lo marcado que se ve.
@@ -197,7 +201,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.38.0 · Embarques`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.38.1 · Temporada`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -205,7 +209,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.37.0 · Necesidades. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.38.1 · Temporada. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -602,7 +606,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - **Paso 6:** la «×» es fácil de tocar con el dedo (del alto del campo) y no tapa el texto.
 - **Tipo:** SOLO LECTURA
 
-### NEC · Compras › Necesidades de compra (nueva en 0.37.0)
+### NEC · Compras › Necesidades de compra (nueva en 0.37.0; líneas de temporada desde la 0.38.1)
 
 #### NEC-01 · Cabecera y valores por defecto
 - **Rol:** P (repetir con C)
@@ -679,6 +683,57 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** Necesidades de compra, a 375 px
 - **Pasos:** 1) Abrir. 2) Desplegar los parámetros. 3) Abrir el panel de una tarjeta.
 - **Resultado esperado:** los parámetros vienen plegados con un resumen («objetivo 6.0 · reposición 3.0 · …»); los KPIs van de dos en dos; cada línea es una tarjeta con su total y sus meses de llegada; el panel ocupa toda la pantalla y su tabla se desplaza sin desbordar la página.
+- **Tipo:** SOLO LECTURA
+
+#### NEC-08 · Bloque «Líneas de temporada» y el diente de sierra (desde 0.38.1)
+- **Rol:** P (repetir con C)
+- **Pantalla:** Necesidades de compra › barra de parámetros
+- **Pasos:** 1) Mirar la línea gris bajo la barra. 2) Desplegar «Líneas de temporada». 3) Cambiar «El verano se agota en» a marzo. 4) Escribir 2 en «IMI objetivo fuera de temporada». 5) Apagar «Agotar las líneas de temporada». 6) Pulsar «Volver a los predeterminados».
+- **Resultado esperado:**
+  - **Paso 1:** con 6.0 y 3.0, «Con venta pareja, una línea pide cada 4 meses: 6 → 5 → 4 → 3 → se pide → 6».
+  - **Paso 2:** el bloque viene plegado con el resumen «Líneas de temporada: se agotan (verano en abr, invierno en set); fuera de temporada, IMI 5.0»; dentro, el interruptor encendido, abril, septiembre, 5.0 y el texto gris que explica de dónde sale la temporada (si el horizonte tiene menos de 12 meses, el resumen dice «no se agotan» y aparece el aviso).
+  - **Pasos 3 y 4:** la tabla y los KPIs recalculan al instante; la URL lleva `fin_ver=` y `obj_fuera=`.
+  - **Paso 5:** los tres controles se deshabilitan con «Las líneas de temporada se calculan como las de todo el año.»; la URL lleva `agotar=0`.
+  - **Paso 6:** todo vuelve a como abrió, interruptor encendido.
+- **Tipo:** SOLO LECTURA (no se guarda nada)
+
+#### NEC-09 · Columna, filtro y agrupación por temporada (desde 0.38.1)
+- **Rol:** P
+- **Pantalla:** Necesidades de compra
+- **Pasos:** 1) Mirar la columna «Temporada». 2) En «Filtros», marcar solo «Verano». 3) En «Agrupar por», elegir «Temporada». 4) Mirar la leyenda de bandas.
+- **Resultado esperado:**
+  - **Paso 1:** cada línea dice Verano (ámbar), Invierno (azul) o Todo el año (gris); el lector de pantalla lee el motivo («Verano por la marca de su agrupación de estacionalidad; se agota en abr»).
+  - **Paso 2:** quedan solo las de verano; la URL lleva `temp=`.
+  - **Paso 3:** grupos en el orden Verano, Invierno, Todo el año.
+  - **Paso 4:** con alguna línea de temporada visible, la leyenda suma «fuera de temp.» y «◆ cubre hasta el fin».
+- **Tipo:** SOLO LECTURA
+
+#### NEC-10 · Una línea de verano se agota en abril (desde 0.38.1)
+- **Rol:** P
+- **Pantalla:** Necesidades de compra › panel de una línea de verano (por ejemplo, camisas manga corta)
+- **Pasos:** 1) Con la ventana de enero a julio, filtrar «Verano» y abrir el panel de una línea que pida. 2) Mirar marzo y abril. 3) Mirar de mayo a julio. 4) Mirar el KPI «Total sugerido».
+- **Resultado esperado:**
+  - **Paso 1:** el encabezado del panel dice «Temporada: Verano (marca de su agrupación de estacionalidad). Se agota en abr; fuera de temporada (may a set) se repone hasta IMI 5.0 de su venta baja; vuelve a la regla de temporada en oct.»
+  - **Paso 2:** en marzo no hay una recompra a IMI 6: a lo sumo lo que falta hasta abril, con «hasta abr»; o, si el stock alcanza, «◆ cubre hasta abr» sin color de alerta. El stock de cierre de abril queda cerca de 0. Nunca salen «cubre» y «Quiebre» en el mismo mes.
+  - **Paso 3:** los meses dicen «fuera de temp.»; la tabla del flujo trae «Venta baja prom. 3 m» y, en temporada, «Falta hasta el fin»; el gráfico dibuja la banda de fuera de temporada.
+  - **Paso 4:** debajo del total, «Sin agotar las líneas de temporada serían N u más» (o «menos»). Una línea de todo el año da las mismas sugeridas que en la 0.37.0.
+- **Tipo:** SOLO LECTURA
+
+#### NEC-11 · «Tratar como» (desde 0.38.1)
+- **Rol:** P
+- **Pantalla:** Necesidades de compra › panel de una línea
+- **Pasos:** 1) En «Tratar como», elegir otra temporada. 2) Recargar la página. 3) Elegir «Según la marca».
+- **Resultado esperado:**
+  - **Paso 1:** la fila recalcula y la tabla dice «cambiada» junto al chip; el encabezado del panel dice «(corrección de esta sesión; la marca dice …)».
+  - **Paso 2:** la corrección sigue (vive en la pestaña, no en el servidor; no se ve en otra sesión).
+  - **Paso 3:** vuelve a la marca y desaparece «cambiada». «Quitar ajustes» también la borra.
+- **Tipo:** SOLO LECTURA (la corrección no sale del navegador)
+
+#### NEC-12 · Temporada en el celular (desde 0.38.1)
+- **Rol:** C (o P)
+- **Pantalla:** Necesidades de compra, a 375 px
+- **Pasos:** 1) Abrir. 2) Desplegar los parámetros. 3) Mirar una tarjeta de una línea de verano.
+- **Resultado esperado:** el bloque «Líneas de temporada» va dentro de los parámetros plegados; la tarjeta trae el chip de temporada, «se agota en abr» y los meses con «(hasta abr)» o «(fuera de temp.)»; su «Peor IMI» no toma un mes «cubre hasta el fin».
 - **Tipo:** SOLO LECTURA
 
 ### REG · Compras › Registro de compras
@@ -1233,7 +1288,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-15 | P | Agrupaciones de estacionalidad › «Faltantes» › «Descargar faltantes (Excel)» | `faltantes-estacionalidad.xlsx` | la hoja de asignación |
 | XLS-16 | P | Revisión de estacionalidad por línea › «Detalle» › «Descargar CSV» y «Descargar Excel» | un `.csv` y un `.xlsx` | todas las filas filtradas |
 | XLS-17 | P | Viajes y embarques › «Importar» › el botón de plantilla | `plantilla-agrupadores.xlsx` | la cabecera de la plantilla |
-| XLS-18 | P y C | Necesidades de compra › «Descargar Excel» (nueva en 0.37.0) | `necesidades-imi-6.0-3.0-aaaammdd.xlsx` (con los valores de objetivo y reposición vigentes) | `Resumen` (celdas amarillas «Objetivo» y «Reposicion», totales arriba), `Flujo` (un bloque por línea con la fila amarilla «Ajuste»), `Llegadas` (con C, las de otras GM como «Otras líneas») y `Por agrupación`; ninguna celda con `#DIV/0!` y nada pide «reparar» al abrir |
+| XLS-18 | P y C | Necesidades de compra › «Descargar Excel» (nueva en 0.37.0) | `necesidades-imi-6.0-3.0-aaaammdd.xlsx` (con los valores de objetivo y reposición vigentes) | `Resumen` (celdas amarillas «Objetivo» y «Reposicion», totales arriba), `Flujo` (un bloque por línea con la fila amarilla «Ajuste»), `Llegadas` (con C, las de otras GM como «Otras líneas») y `Por agrupación`; ninguna celda con `#DIV/0!` y nada pide «reparar» al abrir. Desde la 0.38.1, Resumen trae además las celdas amarillas `AgotarOn`, `FinVerano`, `FinInvierno` y `ObjetivoFuera` (en `B1:B12` con «Objetivo» y «Reposicion») y la columna «Temporada» al final, y cada bloque de Flujo su código de temporada editable |
 
 ---
 
@@ -1321,7 +1376,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.38.0 · Embarques?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.38.1 · Temporada?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1346,7 +1401,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.37.0 · Necesidades`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.38.1 · Temporada`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

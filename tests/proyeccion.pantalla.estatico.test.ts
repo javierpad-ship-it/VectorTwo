@@ -144,7 +144,7 @@ describe("estructura de la pantalla /planificacion/proyeccion", () => {
   });
 
   it("la versión vigente es 0.37.2 · Fechas", () => {
-    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.38.0 · Embarques"');
+    expect(fuente("src/lib/version.ts")).toContain('APP_VERSION = "0.38.1 · Temporada"');
   });
 });
 

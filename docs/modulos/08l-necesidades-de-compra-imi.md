@@ -2,6 +2,8 @@
 
 > **Estado: construida, pendiente de hito.** Lotes E1 y E2 construidos el 2026-12-16 en la rama `necesidades-e1`, para publicarse juntos como **`0.37.0 · Necesidades`**. Decisiones 512 a 525, migración `0061` (marcador `08L1`, validada en local y aplicada en Vector2 el 2026-12-16). QA y seguridad con sus hallazgos corregidos. **Falta el hito BF con Javier**, que incluye abrir el Excel en un Excel real (hasta ahora solo se abrió en LibreOffice y con el evaluador de las pruebas) y confirmar los valores por defecto de §12. Lo que la construcción cambió respecto de esta especificación está en §13, y lo que hay que avisar al equipo, en §12.2.
 >
+> **Ajustada por la ficha `08l2-necesidades-por-temporada.md`** (`0.38.1 · Temporada`, decisiones 550 a 559): las líneas de verano e invierno se agotan al fin de su temporada y, fuera de ella, se reponen a un IMI propio sobre su venta baja. Las líneas de todo el año siguen exactamente como dice esta ficha.
+>
 > Especificación del `arquitecto` (opus) del 2026-12-16, revisada el mismo día por el `arquitecto-revisor` (opus). Veredicto: «construible con ajustes», ya incorporados en esta versión. La revisión confirmó que la mecánica reproduce exacto el caso 8.4 del spec contra producción. Javier respondió la única pregunta bloqueante (P0, §12): **el objetivo puede ser igual al punto de reposición**. Las demás preguntas de §12 se construyeron con su valor por defecto, pendientes de su veto.
 >
 > - **Pedido de Javier (2026-12-16):** «por otro lado dentro de compras construyamos este spec». El spec es `datos/specs/SPEC-necesidades-compra-imi.md`. Esa carpeta está ignorada por git y debe seguir así, porque el spec trae cifras reales de Lukers.
