@@ -2,6 +2,18 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.39.2 · Sin OC — 2026-12-18
+
+Pedido de Javier del 2026-12-18 («aquí debo poder dar click a la OC para confirmarla»).
+
+### Cambios visibles
+
+- **Las compras de «Por ingresar» se abren con un clic.** En el detalle de un embarque, el número de cada compra del bloque «Por ingresar» (la OC, o la compra sin OC emitida con su etapa) ahora es un enlace. Lleva a la ficha de esa compra en Registro, donde se ve, se edita o se confirma. Es el mismo destino que ya usaban las tablas de asignaciones.
+
+### Técnico
+
+- `src/components/compras/agrupadores/por-ingresar.tsx` enlaza a `/compras/registro?compra=<id>`. Prueba nueva en `tests/agrupadores.sin-oc.pantalla.test.ts`. Sin migración, sin rutas ni contratos nuevos.
+
 ## 0.39.1 · Sin OC — 2026-12-18
 
 Ficha 08o (M8). Pedido de Javier del 2026-12-18: las compras que todavía no tienen la OC emitida «tienen que aparecer como embarques en el cuadro por más que no estén confirmadas porque asumen llegada de producto para el flujo», y «una demora de esa supuesta compra mueve fechas de llegada e ingresos al CD que terminan moviendo los flujos». Hasta ahora un embarque con solo compras en borrador salía con «Por ingresar: 0 u» en «Sin pendiente», y nunca como «Retrasado» ni en «Por cerrar», aunque el Flujo ya contaba esas unidades como posibles. Ahora se ve y se gestiona como cualquier otro embarque; solo dos cosas siguen siendo distintas: lo sin OC emitida no se cierra ni pasa a Recibido, y las cifras dicen siempre cuánto es sin OC emitida. Parche (regla de la decisión 491): cambia una regla de cálculo de pantallas existentes, sin migración ni rutas nuevas. Decisiones 560 a 566; hito BJ del checklist, pendiente.

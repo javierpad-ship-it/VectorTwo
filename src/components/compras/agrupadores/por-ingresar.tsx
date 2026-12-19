@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import type { EmbarqueDetalleApi } from "@/lib/compras/agrupadores/tipos-api";
@@ -11,7 +12,8 @@ import { porIngresarDetalle, textoBadgeSinOc, textoTotalConSinOc } from "./vista
  * paquete («Sin paquete» primero) y dentro por OC, con una fila por línea (GML, marca o agrupación, unidades pendientes y mes). Es lectura,
  * para cotejar con «Por recibir»; para editar están las tablas de asignaciones de abajo. 08o: entran también las compras sin OC emitida
  * (después de las firmes de cada paquete), cada una con un `Badge` de su etapa («Sin OC emitida · por aprobar»), y el total de cada paquete
- * dice «(de ellas N sin OC emitida)». No están en «Por recibir»: la validación sigue siendo solo de lo firme.
+ * dice «(de ellas N sin OC emitida)». No están en «Por recibir»: la validación sigue siendo solo de lo firme. Cada compra enlaza a su ficha en
+ * Registro (`/compras/registro?compra=<id>`), donde se ve, edita o confirma (pedido de Javier del 2026-12-18).
  */
 export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
   const grupos = porIngresarDetalle(embarque);
@@ -39,7 +41,13 @@ export function PorIngresar({ embarque }: { embarque: EmbarqueDetalleApi }) {
                     <div key={o.clave} className="px-3 py-2">
                       <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
                         <span className="min-w-0 break-words">
-                          <strong>{o.sinOc ? o.oc : `OC ${o.oc}`}</strong> <span className="text-tinta-suave">· {o.proveedor}</span>
+                          <Link
+                            href={`/compras/registro?compra=${o.clave}`}
+                            className="font-semibold text-marca-oscura underline-offset-2 hover:underline"
+                            title="Abrir la compra en Registro (ver, editar o confirmar)"
+                          >
+                            {o.sinOc ? o.oc : `OC ${o.oc}`}
+                          </Link> <span className="text-tinta-suave">· {o.proveedor}</span>
                           {o.sinOc && (
                             <span className="ml-2 inline-block" data-badge-sin-oc="">
                               <Badge tono="neutro">{textoBadgeSinOc(o.sinOc.etapa)}</Badge>

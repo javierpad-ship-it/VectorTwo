@@ -369,6 +369,8 @@ describe("§5.2 · detalle del embarque", () => {
     expect(h).not.toContain("OC C-000141");
     // El detalle no lleva color de mes (UX 12): la parte sin OC emitida va como texto.
     expect(h).not.toContain("bg-mes");
+    // Cada compra enlaza a su ficha en Registro para verla, editarla o confirmarla (pedido de Javier del 2026-12-18).
+    expect(h).toMatch(/<a [^>]*href="\/compras\/registro\?compra=c-141"[^>]*>C-000141 \(OC 4530\)<\/a>/);
   });
 
   it("R-11: [Validar] no se ofrece si el firme es 0 y hay algo sin OC emitida; el vacío y el mixto, sí", () => {
