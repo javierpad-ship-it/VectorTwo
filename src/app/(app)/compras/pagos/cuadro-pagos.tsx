@@ -45,9 +45,11 @@ function columnasCifras<T>(meses: readonly Mes[], celdas: (f: T) => CeldasPorMes
     },
     pie: pie ? <CeldaPagos celda={celdaDeColumna(pie, clave, meses)} clave={clave} fuerte /> : undefined,
   }));
+  // QA 10: «Total» queda fija a la derecha (con sombra en el borde) para que se vea al desplazar los meses.
   cols.push({
     clave: "total",
     titulo: "Total",
+    fijaDerecha: true,
     className: "text-right",
     render: (f: T) => {
       const c = celdas(f);
@@ -123,7 +125,8 @@ export function AccionesParte({ p, acciones, ocupado }: { p: PagoHojaApi; accion
 
 /**
  * El detalle por proveedor (PC), con las mismas columnas que el cuadro: cada proveedor se despliega en sus compras («C-000202 · OC 4601»,
- * «C-000203 · OC —»…, con «Registrada por») y cada compra en sus partes (tipo, parte, fecha, monto en su columna, avisos y [Marcar pagado]).
+ * «C-000203 · OC —»…, con «Registrada por») y cada compra en sus partes (tipo, parte, fecha, monto en su columna, avisos y, en «Total», fija a
+ * la derecha, el monto con [Marcar pagado]).
  * Una parte marcada en la visita queda como «Pagado el …» (sin sumar) hasta recargar.
  */
 export function DetallePorProveedor({
@@ -153,7 +156,20 @@ export function DetallePorProveedor({
   const celdas = (f: FilaDetalle): CeldasPorMes | null => (f.tipo === "proveedor" ? f.pr.celdas : f.tipo === "compra" ? f.c.celdas : null);
   const cifras = columnasCifras<FilaDetalle>(meses, celdas).map((col) =>
     col.clave === "total"
-      ? { ...col, render: (f: FilaDetalle) => (f.tipo === "parte" ? <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave="total" /> : col.render(f)) }
+      ? {
+          ...col,
+          // La parte lleva en «Total» (fija a la derecha) su monto y su botón [Marcar pagado] / [Desmarcar]: así el botón se ve siempre, sin
+          // quedar debajo de la columna fija en una columna «Acciones» aparte (QA 10).
+          render: (f: FilaDetalle) =>
+            f.tipo === "parte" ? (
+              <span className="inline-flex flex-col items-end gap-1">
+                <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave="total" />
+                <AccionesParte p={f.p} acciones={acciones} />
+              </span>
+            ) : (
+              col.render(f)
+            ),
+        }
       : {
           ...col,
           render: (f: FilaDetalle) => {
@@ -206,12 +222,6 @@ export function DetallePorProveedor({
       },
     },
     ...cifras,
-    {
-      clave: "acciones",
-      titulo: "Acciones",
-      tituloOculto: true,
-      render: (f) => (f.tipo === "parte" ? <AccionesParte p={f.p} acciones={acciones} /> : null),
-    },
   ];
 
   return (

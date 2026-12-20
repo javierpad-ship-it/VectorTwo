@@ -266,12 +266,16 @@ describe("R-8 · desmarcar", () => {
 });
 
 describe("R-9 · parte pagada inmutable (errores de compra_escribir_pagos)", () => {
-  it("CP001 → 409 pago_pagado con pago_id; CP002 → 400 pagado_no_admitido; CP003 → 400 pagos_invalidos con la razón; otro → null", () => {
+  it("CP001 → 409 pago_pagado con pago_id; CP002 → 400 pagado_no_admitido; CP003 → 400 pagos_invalidos con su mensaje propio; otro → null", () => {
     expect(errorDePagoDb("CP001", "abc")).toMatchObject({ status: 409, codigo: "pago_pagado", detalle: { detalle: { pago_id: "abc" } } });
     expect(errorDePagoDb("CP002", "2")).toMatchObject({ status: 400, codigo: "pagado_no_admitido" });
     const cp3 = errorDePagoDb("CP003", "monto con más de 2 decimales");
     expect(cp3).toMatchObject({ status: 400, codigo: "pagos_invalidos" });
-    expect(cp3?.mensaje).toContain("monto con más de 2 decimales");
+    // QA 4: el `detail` de la base nunca se pega al mensaje: la API responde su texto propio.
+    expect(cp3?.mensaje).toBe(MENSAJE_ERROR_PAGO.pagos_invalidos);
+    expect(cp3?.mensaje).not.toContain("decimales)");
+    expect(errorDePagoDb("CP001", "abc")?.mensaje).toBe(MENSAJE_ERROR_PAGO.pago_pagado);
+    expect(errorDePagoDb("CP002", "2")?.mensaje).toBe(MENSAJE_ERROR_PAGO.pagado_no_admitido);
     expect(errorDePagoDb("23505", null)).toBeNull();
   });
 

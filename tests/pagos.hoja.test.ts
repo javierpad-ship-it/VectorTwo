@@ -137,8 +137,8 @@ describe("R-22 · monedas", () => {
     expect(ag.bloques.map((b) => b.moneda).sort()).toEqual(["PEN", "USD"]);
     expect(ag.bloques.find((b) => b.moneda === "USD")?.total.total.total).toBe(12000);
     expect(ag.bloques.find((b) => b.moneda === "PEN")?.total.total.total).toBe(4000 + 5440 + 1500);
-    // El bloque de más monto primero.
-    expect(ag.bloques[0].moneda).toBe("USD");
+    // QA 9: orden fijo de monedas (PEN y luego USD), aunque USD tenga más monto.
+    expect(ag.bloques.map((b) => b.moneda)).toEqual(["PEN", "USD"]);
     expect(agregarHojaPagos(hojaDe("planner"), filtros({ moneda: "PEN" })).bloques.map((b) => b.moneda)).toEqual(["PEN"]);
   });
 

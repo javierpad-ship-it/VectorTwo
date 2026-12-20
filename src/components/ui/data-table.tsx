@@ -2,10 +2,13 @@ import type { ReactNode } from "react";
 import {
   ANCHO_COLUMNA_FIJA_TABLA,
   CLASE_COLUMNA_FIJA,
+  CLASE_COLUMNA_FIJA_DERECHA,
   CLASE_CONTENEDOR_FIJO,
   CLASE_ENCABEZADO_FIJO,
   CLASE_ESQUINA_ENCABEZADO,
+  CLASE_ESQUINA_ENCABEZADO_DERECHA,
   CLASE_ESQUINA_PIE,
+  CLASE_ESQUINA_PIE_DERECHA,
   CLASE_PIE_FIJO,
   LINEA_BAJO_ENCABEZADO,
   LINEA_SOBRE_PIE,
@@ -24,6 +27,13 @@ import { Esqueleto } from "./esqueleto";
  */
 export const ANCLA_SR_ONLY = "relative";
 
+/** Clases de una celda del cuerpo de una columna fija (a la izquierda o, 08p, a la derecha), con su fondo opaco; vacío si no es fija. */
+function claseFijaCuerpo(c: { fija?: boolean; fijaDerecha?: boolean }): string {
+  if (c.fija) return `${CLASE_COLUMNA_FIJA} bg-superficie`;
+  if (c.fijaDerecha) return `${CLASE_COLUMNA_FIJA_DERECHA} bg-superficie`;
+  return "";
+}
+
 /** Anchos de los bloques de los renglones de carga, en un patrón fijo (sin azar: el HTML del servidor y del cliente es el mismo). */
 const ANCHOS_CARGA = ["w-16", "w-24", "w-12", "w-20"] as const;
 
@@ -40,6 +50,11 @@ type ColumnaBase<T> = {
    * 176 px (`ANCHO_COLUMNA_FIJA_TABLA`) y el contenedor reserva ese ancho más el `px-3` de la celda al llevar el foco (`scroll-pl-52`, 208 px).
    */
   fija?: boolean;
+  /**
+   * 08p (QA 10): columna fija a la DERECHA al desplazar en horizontal (va última en `columnas`; p. ej. «Total»). Fondo opaco, línea a la
+   * izquierda y una sombra en el borde que avisa que la tabla sigue por debajo. No se combina con `fija`.
+   */
+  fijaDerecha?: boolean;
   /**
    * UX 10 · B4 (decisión 503): el título no se ve (columna de botones o de casillas) pero sí se lee: el `<th>` lleva `titulo` en `sr-only`.
    * Nunca `titulo: ""`: un encabezado vacío no tiene nombre accesible.
@@ -227,15 +242,15 @@ export function DataTable<T>({
               const activa = ordenable && ordenActual?.clave === c.clave;
               // Con encabezado fijo, cada `th` lleva fondo opaco y la línea de abajo; el de la fija, la esquina (las dos líneas en una sombra).
               const clase = encabezadoFijo
-                ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
-                : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
+                ? `px-3 py-2 font-medium bg-neutro-suave ${c.fija ? CLASE_ESQUINA_ENCABEZADO : c.fijaDerecha ? CLASE_ESQUINA_ENCABEZADO_DERECHA : LINEA_BAJO_ENCABEZADO} ${c.className ?? ""}`
+                : `px-3 py-2 font-medium ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-neutro-suave` : c.fijaDerecha ? `${CLASE_COLUMNA_FIJA_DERECHA} bg-neutro-suave` : ""} ${c.className ?? ""}`;
               const oculto = c.tituloOculto || !c.titulo.trim();
               return (
                 <th
                   key={c.clave}
                   scope="col"
                   rowSpan={celda.filas}
-                  className={`${clase}${sep(c)}${oculto && !c.fija ? ` ${ANCLA_SR_ONLY}` : ""}`}
+                  className={`${clase}${sep(c)}${oculto && !c.fija && !c.fijaDerecha ? ` ${ANCLA_SR_ONLY}` : ""}`}
                   aria-sort={activa ? (ordenActual?.dir === "asc" ? "ascending" : "descending") : ordenable ? "none" : undefined}
                 >
                   {oculto ? (
@@ -282,7 +297,7 @@ export function DataTable<T>({
               {columnas.map((c, i) => (
                 <td
                   key={c.clave}
-                  className={`px-3 py-3 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}${r === 0 && i === 0 && !c.fija ? ` ${ANCLA_SR_ONLY}` : ""}`}
+                  className={`px-3 py-3 align-middle ${claseFijaCuerpo(c)} ${c.className ?? ""}${sep(c)}${r === 0 && i === 0 && !c.fija ? ` ${ANCLA_SR_ONLY}` : ""}`}
                 >
                   {r === 0 && i === 0 && <span className="sr-only">Cargando…</span>}
                   <Esqueleto className={`inline-block h-3.5 align-middle ${ANCHOS_CARGA[(r + i) % ANCHOS_CARGA.length]}`} />
@@ -301,7 +316,7 @@ export function DataTable<T>({
           filas.map((fila) => (
             <tr key={claveFila(fila)} className={claseFila?.(fila) ?? "hover:bg-fondo/60"} aria-current={filaActual?.(fila) ? "true" : undefined}>
               {columnas.map((c) => (
-                <td key={c.clave} className={`px-3 py-2 align-middle ${c.fija ? `${CLASE_COLUMNA_FIJA} bg-superficie` : ""} ${c.className ?? ""}${sep(c)}`}>
+                <td key={c.clave} className={`px-3 py-2 align-middle ${claseFijaCuerpo(c)} ${c.className ?? ""}${sep(c)}`}>
                   {contenidoFijo(c, c.render(fila))}
                 </td>
               ))}
@@ -315,7 +330,7 @@ export function DataTable<T>({
               // Una sola sombra por celda: la primera, si es fija, lleva la esquina (línea derecha y de arriba); el resto, la línea de arriba.
               // Las celdas del pie que no son la esquina fija llevan el ancla: un texto sr-only del pie (p. ej. el IMI sin total de «Totales
               // por grupo») se mediría contra la página y la ensancharía en el celular.
-              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : `${LINEA_SOBRE_PIE} ${ANCLA_SR_ONLY}`} ${c.className ?? ""}${sep(c)}`;
+              const clase = `px-3 py-2 align-middle bg-neutro-suave ${i === 0 && c.fija ? CLASE_ESQUINA_PIE : c.fijaDerecha ? CLASE_ESQUINA_PIE_DERECHA : `${LINEA_SOBRE_PIE} ${ANCLA_SR_ONLY}`} ${c.className ?? ""}${sep(c)}`;
               if (i === 0) {
                 return (
                   <th key={c.clave} scope="row" className={`${/\btext-(right|center)\b/.test(c.className ?? "") ? "" : "text-left "}font-medium ${clase}`}>

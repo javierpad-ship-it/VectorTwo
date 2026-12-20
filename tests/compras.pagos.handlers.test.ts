@@ -72,6 +72,7 @@ import type {
   RespuestaMarcarPagoApi,
   VistaPreviaConfirmarApi,
 } from "@/lib/compras/tipos-api";
+import { MENSAJE_ERROR_PAGO } from "@/lib/compras/tipos-api";
 import { PROVEEDOR } from "./compras.fixture";
 import { reiniciarEscenario } from "./compras.fake-db";
 
@@ -167,6 +168,51 @@ describe("R-13 · crear atómico", () => {
     expect(z.status).toBe(400);
     expect((await leer(z)).codigo).toBe("modalidad_no_admitida");
     expect(llamadasA("crear_compra_con_pagos")).toHaveLength(1);
+  });
+});
+
+describe("08p E1 · correcciones de QA en POST /api/compras (QA 4 y QA 5)", () => {
+  const cuerpoBase = () => {
+    const b = sembrarBorrador(C1);
+    const l = tablaDe("compra_lineas").find((x) => x.compra_id === b.compra);
+    return {
+      proveedor_id: PROVEEDOR.norte,
+      fecha_compra: "2026-12-10",
+      lineas: [{ tipo: "especifica", genero_mundo_linea_id: l?.genero_mundo_linea_id, marca_id: l?.marca_id, unidades: 1, entregas: [{ periodo: "2027-03", unidades: 1 }] }],
+    };
+  };
+
+  it("QA 5: sin `pagos` ni `pagos_con_igv` responde 400 «Indica la forma de pago.» (sin prefijo ni el mensaje de la casilla)", async () => {
+    como("comprador1");
+    const r = await crear(enviar("POST", "/compras", cuerpoBase()));
+    expect(r.status).toBe(400);
+    expect((await leer(r)).error).toBe("Indica la forma de pago.");
+    const vacio = await crear(enviar("POST", "/compras", { ...cuerpoBase(), pagos_con_igv: true, pagos: [] }));
+    expect((await leer(vacio)).error).toBe("Indica la forma de pago.");
+    expect(llamadasA("crear_compra_con_pagos")).toEqual([]);
+  });
+
+  it("QA 4: un monto que pasa zod con ruido de coma flotante llega a la base redondeado a 2 decimales", async () => {
+    como("comprador1");
+    const r = await crear(enviar("POST", "/compras", { ...cuerpoBase(), pagos_con_igv: false, pagos: [{ tipo: "contado", fecha: "2027-01-10", monto: 0.1 + 0.2 }, { tipo: "contado", fecha: "2027-02-10", monto: 12.3400000001 }] }));
+    expect(r.status).toBe(201);
+    const args = llamadasA("crear_compra_con_pagos")[0].args as { p_compra: { pagos: { monto: number }[] } };
+    expect(args.p_compra.pagos.map((p) => p.monto)).toEqual([0.3, 12.34]);
+  });
+
+  it("QA 4: si aun así la base rechaza con CP003, la API responde su mensaje propio sin el `detail` de la base", async () => {
+    como("planner");
+    const espia = vi.spyOn(console, "error").mockImplementation(() => {});
+    pagosEscenario.forzar.crear_compra_con_pagos = () => ({ data: null, error: { code: "CP003", message: "pagos_invalidos", details: "la parte 1 tiene un monto fuera de rango o con mas de dos decimales", hint: null } });
+    const r = await crear(enviar("POST", "/compras", { ...cuerpoBase(), pagos_con_igv: false, pagos: [{ tipo: "contado", fecha: "2027-01-10", monto: 10 }] }));
+    expect(r.status).toBe(400);
+    const cuerpo = await leer(r);
+    expect(cuerpo.codigo).toBe("pagos_invalidos");
+    expect(cuerpo.error).toBe(MENSAJE_ERROR_PAGO.pagos_invalidos);
+    expect(JSON.stringify(cuerpo)).not.toContain("fuera de rango");
+    // El `detail` queda en el log del servidor.
+    expect(espia).toHaveBeenCalled();
+    espia.mockRestore();
   });
 });
 

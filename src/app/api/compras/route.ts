@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireUser } from "@/lib/auth/guard";
 import { leerCuerpo, ok } from "@/lib/api/respuestas";
 import { asignarComprasAViaje, usuarioDe } from "@/lib/compras/agrupadores/servicio";
-import { comprasQuerySchema, crearCompraSchema } from "@/lib/compras/esquemas";
+import { comprasQuerySchema, crearCompraCuerpoSchema } from "@/lib/compras/esquemas";
 import { crearCompra, listarCompras } from "@/lib/compras/servicio";
 import { contextoParaCompras } from "@/lib/flujo/servicio";
 import { leerConsulta } from "@/lib/intercompany/rutas";
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 /**
  * `POST /api/compras` (`requireUser`: los tres roles, ficha 08g §3.1 y D-08g-1): registra una compra a mano. Nace en BORRADOR, a nombre de
  * quien la crea, con sus líneas y entregas en una sola transacción (`crear_compra`); no cuenta en el flujo hasta que un planner la confirme.
- * Cuerpo `crearCompraSchema`. `201 { compra, avisos }`. Errores: `400` validación; `404 proveedor_inexistente`; `409 proveedor_inactivo`,
+ * Cuerpo `crearCompraCuerpoSchema` (`crearCompraSchema` que, sin forma de pago, responde solo «Indica la forma de pago.»). `201 { compra, avisos }`. Errores: `400` validación; `404 proveedor_inexistente`; `409 proveedor_inactivo`,
  * `oc_repetida` (con `compra`), `<motivo de regla 15>` con `detalle.linea`, `entregas_no_cuadran`, `max_entregas`, `entrega_antes_de_compra`.
  * Si viene `viaje_id`, el viaje se asigna después en otra transacción (08b §3.9); si no se puede, aviso `viaje_no_asignado`.
  * 08p (R-2, R-13): el cuerpo exige `pagos_con_igv` y `pagos` (1 a 24 partes); la compra y su forma de pago se crean juntas con
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();
   if (response) return response;
 
-  const { datos, respuesta } = await leerCuerpo(request, crearCompraSchema);
+  const { datos, respuesta } = await leerCuerpo(request, crearCompraCuerpoSchema);
   if (respuesta) return respuesta;
   const d = supabaseAdmin();
   const usuario = usuarioDe(perfil, rol);

@@ -279,12 +279,18 @@ const MENSAJE_MODALIDAD = "Esa combinación de pagos no está admitida: usa adel
 const sumarAnios = (fecha: string, n: number): string => `${Number(fecha.slice(0, 4)) + n}${fecha.slice(4)}`;
 const dosDecimales = (v: number): boolean => Math.abs(Math.round(v * 100) - v * 100) < 1e-6;
 
-/** Monto de una parte: lo que se gira al proveedor, > 0, con dos decimales a lo sumo (R-3). */
+/**
+ * Monto de una parte: lo que se gira al proveedor, > 0, con dos decimales a lo sumo (R-3). QA 4: lo que pasa el `refine` (con su tolerancia
+ * de coma flotante, p. ej. `0.1 + 0.2` o `12.3400000001`) sale REDONDEADO a 2 decimales: la base (`v_monto <> round(v_monto, 2)` → CP003)
+ * nunca recibe un monto que zod haya dado por bueno con más decimales. El tope se vuelve a mirar después de redondear.
+ */
 export const montoPagoSchema = z
   .number("El monto debe ser un número.")
   .positive(MENSAJE_MONTO_PAGO)
   .max(MAX_MONTO_PAGO, "El monto es demasiado alto.")
-  .refine(dosDecimales, "El monto admite hasta dos decimales.");
+  .refine(dosDecimales, "El monto admite hasta dos decimales.")
+  .transform((v) => Math.round(v * 100) / 100)
+  .pipe(z.number().positive(MENSAJE_MONTO_PAGO).max(MAX_MONTO_PAGO, "El monto es demasiado alto."));
 
 /** Fecha PROBABLE de pago: entre `2020-01-01` y hoy (Lima) + 5 años. Puede estar en el pasado (aviso `pago_en_pasado`, no error). */
 export const fechaPagoSchema = fechaSchema.refine(
@@ -399,6 +405,19 @@ export const crearCompraSchema = z.strictObject(
 );
 export type CrearCompra = z.infer<typeof crearCompraSchema>;
 export type CrearCompraCuerpo = z.input<typeof crearCompraSchema>;
+
+/**
+ * QA 5 (R-2): el cuerpo de `POST /api/compras` tal como lo lee la ruta. Sin forma de pago (`pagos` ausente, `null` o `[]`, venga o no
+ * `pagos_con_igv`) responde solo «Indica la forma de pago.», sin el prefijo del campo ni el mensaje de la casilla, que zod daría antes por
+ * el orden de las claves. Lo que no es un objeto pasa tal cual y falla con el mensaje de zod. La pantalla usa `crearCompraSchema` (sus tipos).
+ */
+export const crearCompraCuerpoSchema = z.preprocess((v, ctx) => {
+  if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+    const pagos = (v as Record<string, unknown>).pagos;
+    if (pagos === undefined || pagos === null || (Array.isArray(pagos) && pagos.length === 0)) ctx.addIssue({ code: "custom", message: MENSAJE_FORMA_PAGO, path: [] });
+  }
+  return v;
+}, crearCompraSchema);
 
 const motivoEvento = textoOpcional("El motivo", MAX_MOTIVO_EVENTO);
 

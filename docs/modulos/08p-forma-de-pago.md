@@ -448,7 +448,7 @@ En Nueva compra es una tarjeta **«Forma de pago»** después de «Líneas» y a
 «Quitar filtros» conserva la búsqueda.
 
 **Moneda.** Nunca se suman montos de monedas distintas sin decirlo:
-- un bloque por moneda (primero el de más monto), cada uno con sus KPIs y su cuadro;
+- un bloque por moneda, en orden fijo (PEN, luego USD y luego las demás alfabéticamente; nunca por monto), cada uno con sus KPIs y su cuadro;
 - **[E2]** «Todo en soles (referencial)» convierte el USD con el `tipo_cambio_usd` vigente de M15 y lo rotula «al TC teórico S/ 3.50 por US$ (versión N), referencial». Si no hay TC, la opción no aparece.
 
 **KPIs** (por moneda):

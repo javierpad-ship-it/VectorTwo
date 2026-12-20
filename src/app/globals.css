@@ -24,6 +24,8 @@
   --tinta-suave: #5c6470;
   --borde: #e3dfd6;
   --borde-control: #8a8478;
+  /* 08p (QA 10): sombra del borde de una columna fija a la DERECHA (`CLASE_COLUMNA_FIJA_DERECHA`): avisa que la tabla sigue debajo. Tinta al 16 %. */
+  --sombra-columna-fija: #1b1f2429;
   --marca: #0069c2;
   --marca-oscura: #00539b;
   --marca-suave: #e5f3ff;

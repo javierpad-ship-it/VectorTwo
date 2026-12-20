@@ -69,6 +69,9 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
   const puedeDesmarcar = compra.puede.desmarcar_pagado === true && acciones.onDesmarcar !== undefined;
   const cuadre = textoCuadreTarjeta(forma, compra.moneda);
   const avisos = forma.avisos;
+  /** QA 7: la columna «Acciones» sale solo si alguna parte tiene un botón (marcar una sin pagar o desmarcar una pagada). */
+  const accionDe = (p: PagoApi): "marcar" | "desmarcar" | null => (p.pagado ? (puedeDesmarcar ? "desmarcar" : null) : puedeMarcar ? "marcar" : null);
+  const hayAcciones = pagos.some((p) => accionDe(p) !== null);
 
   const columnas: Columna<PagoApi>[] = [
     { clave: "parte", titulo: "Parte", render: (p) => <span className="whitespace-nowrap font-medium">{rotuloParte(p)}</span> },
@@ -88,24 +91,28 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
         );
       },
     },
-    ...(puedeMarcar || puedeDesmarcar
+    ...(hayAcciones
       ? [
           {
             clave: "accion",
             titulo: "Acciones",
             tituloOculto: true,
-            render: (p: PagoApi) =>
-              p.pagado ? (
-                puedeDesmarcar ? (
+            render: (p: PagoApi) => {
+              const a = accionDe(p);
+              if (a === "desmarcar")
+                return (
                   <Button tamano="sm" variante="secundario" disabled={ocupado} onClick={() => acciones.onDesmarcar?.(p)}>
                     Desmarcar
                   </Button>
-                ) : null
-              ) : puedeMarcar ? (
-                <Button tamano="sm" variante={p.estado === "vencido" ? "primario" : "secundario"} disabled={ocupado} onClick={() => acciones.onMarcar?.(p)}>
-                  Marcar pagado
-                </Button>
-              ) : null,
+                );
+              if (a === "marcar")
+                return (
+                  <Button tamano="sm" variante={p.estado === "vencido" ? "primario" : "secundario"} disabled={ocupado} onClick={() => acciones.onMarcar?.(p)}>
+                    Marcar pagado
+                  </Button>
+                );
+              return null;
+            },
           } satisfies Columna<PagoApi>,
         ]
       : []),

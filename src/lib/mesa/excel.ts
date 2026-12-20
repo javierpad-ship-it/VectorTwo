@@ -259,11 +259,12 @@ function hojaNotas(e: MesaExportarApi, apertura: string): Hoja {
 }
 
 /**
- * Neutraliza la inyección de fórmulas: un texto que empieza por `=`, `+`, `-`, `@`, tabulador o retorno de carro (la nota de una decisión, un
- * nombre) se escribe con un apóstrofo delante. Hoy SheetJS ya escribe los textos como texto (`aoa_to_sheet`, `t: "s"`), pero así el libro no
- * depende de eso si mañana se exporta a CSV o se cambia de escritor.
+ * Neutraliza la inyección de fórmulas: un texto que empieza por `=`, `+`, `-`, `@`, tabulador, retorno de carro o salto de línea (la nota de
+ * una decisión, un nombre) se escribe con un apóstrofo delante. Hoy SheetJS ya escribe los textos como texto (`aoa_to_sheet`, `t: "s"`), pero
+ * así el libro no depende de eso si mañana se exporta a CSV o se cambia de escritor. 08p (seguridad 1): también `\n`, porque un lector de CSV
+ * que recorta los blancos del inicio dejaría «\n=…» como una fórmula. El texto no se recorta: se conserva tal cual, con el apóstrofo.
  */
-export const celdaSegura = (c: Celda): Celda => (typeof c === "string" && /^[=+\-@\t\r]/.test(c) ? `'${c}` : c);
+export const celdaSegura = (c: Celda): Celda => (typeof c === "string" && /^[=+\-@\t\r\n]/.test(c) ? `'${c}` : c);
 const hojaSegura = (h: Hoja): Hoja => h.map((fila) => fila.map(celdaSegura));
 
 /** Las cinco hojas del libro, en orden (con los textos neutralizados, `celdaSegura`). */

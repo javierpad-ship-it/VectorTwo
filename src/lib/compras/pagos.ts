@@ -353,11 +353,15 @@ export function errorDeMotivoPago(motivo: string): ErrorPago | null {
  * Las excepciones de `compra_escribir_pagos` (se propagan por `guardar_pagos_compra` y `crear_compra_con_pagos` y deshacen todo):
  * `CP001 pago_pagado` (detail = id de la parte), `CP002 pagado_no_admitido` (detail = posición) y `CP003 pagos_invalidos` (detail = razón).
  * `null` si el error no es de pagos.
+ *
+ * QA 4: la respuesta lleva SIEMPRE el mensaje propio de la API; el `detail` de la base nunca se pega al texto (es interno y en el idioma de la
+ * migración). Lo único que pasa es el `pago_id` de `CP001` (el id de la parte, que la propia compra ya expone), como dato aparte y nunca
+ * dentro del mensaje. Quien llama registra el `detail` de CP002 y CP003 en el log.
  */
 export function errorDePagoDb(code: string | null | undefined, details?: string | null): ErrorPago | null {
   if (code === "CP001") return errorDePago("pago_pagado", undefined, details ? { detalle: { pago_id: details } } : undefined);
   if (code === "CP002") return errorDePago("pagado_no_admitido");
-  if (code === "CP003") return errorDePago("pagos_invalidos", details ? `${MENSAJE_ERROR_PAGO.pagos_invalidos} (${details})` : undefined);
+  if (code === "CP003") return errorDePago("pagos_invalidos");
   return null;
 }
 

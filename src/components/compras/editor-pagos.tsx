@@ -38,6 +38,7 @@ import {
   rotuloFila,
   textoBaseValor,
   textoPie,
+  partesPieCompacto,
   tiposDeModalidad,
   type BorradorPagos,
   type ErroresPagos,
@@ -70,7 +71,8 @@ export function destinoErrorPagos(base: string, b: BorradorPagos, e: ErroresPago
  *  - Cinco opciones grandes de modalidad; cambiarla con filas llenas pide confirmar.
  *  - «¿En cuántas cuotas?» y «¿En cuántas partes el adelanto?» agregan o quitan filas vacías; contado, «+ Agregar parte».
  *  - Cada fila: tipo, fecha probable, monto con el selector «monto / %» (nunca se escribe «30 %»; se guarda el monto) y nota plegada.
- *  - Pie fijo abajo con el valor para pagar, los pagos, la diferencia y el %; el cuadre SOLO avisa (verde o ámbar).
+ *  - Pie fijo abajo (también en el celular, compacto) con el valor para pagar, los pagos, la diferencia y el %; el cuadre SOLO avisa (verde o
+ *    ámbar). Sin partes, el pie pide «Indica la forma de pago.» en vez del cuadre.
  *  - Celular: una tarjeta por fila, campos a todo el ancho, teclado decimal y objetivos de 44 px; sin scroll horizontal.
  */
 export function EditorPagos({
@@ -105,7 +107,18 @@ export function EditorPagos({
   const [foco, setFoco] = useState<string | null>(null);
   const [notas, setNotas] = useState<ReadonlySet<string>>(() => new Set());
   const [mensajeSaldo, setMensajeSaldo] = useState<string | null>(null);
+  const [pieAbierto, setPieAbierto] = useState(false);
+  const idDetallePie = useId();
   const pie = calcularPie(b, valor);
+  const tonoPie =
+    pie.sinPartes || pie.cuadra === null
+      ? "text-tinta"
+      : pie.cuadra
+        ? "text-exito"
+        : "rounded border-l-4 border-l-aviso bg-aviso-suave px-2 py-1 text-tinta";
+  /** En la línea compacta, el ámbar va de fondo (sin el borde grueso, que le quitaría ancho a 390 px). */
+  const tonoCompacto = pie.sinPartes || pie.cuadra === null ? "text-tinta" : pie.cuadra ? "text-exito" : "bg-aviso-suave text-tinta";
+  const compacto = partesPieCompacto(pie, moneda);
   const sinPct = razonSinPorcentaje(b, valor);
   const aviso = avisoPaisIgv(b.conIgv, moneda, pais);
   const s = simboloMoneda(moneda);
@@ -239,20 +252,43 @@ export function EditorPagos({
         </Button>
       )}
 
-      <div data-pie-pagos="" className="sm:sticky sm:bottom-0 sm:z-10 -mx-1 space-y-1 rounded-lg border border-borde bg-superficie px-3 py-2 shadow-sm">
-        <p
-          aria-live="polite"
-          className={`num text-sm font-medium ${pie.cuadra === null ? "text-tinta" : pie.cuadra ? "text-exito" : "rounded border-l-4 border-l-aviso bg-aviso-suave px-2 py-1 text-tinta"}`}
+      {/* QA 2 (§4.1): el pie queda fijo abajo también en el celular, encima de Guardar. En el celular es compacto: una línea («Pagos X de Y ·
+          Dif Z») que abre el detalle al tocarla; desde 640 px se ve siempre completo. */}
+      <div data-pie-pagos="" className="sticky bottom-0 z-10 -mx-1 rounded-lg border border-borde bg-superficie px-3 py-2 shadow-sm">
+        <button
+          type="button"
+          data-pie-compacto=""
+          aria-expanded={pieAbierto}
+          aria-controls={idDetallePie}
+          onClick={() => setPieAbierto((x) => !x)}
+          className={`flex min-h-11 w-full min-w-0 items-center gap-2 rounded px-1.5 text-left focus-visible:outline-2 focus-visible:outline-marca sm:hidden ${tonoCompacto}`}
         >
-          {textoPie(pie, moneda)}
-        </p>
-        <p className="num text-xs text-tinta-suave">{textoBaseValor(b.conIgv, valor, moneda)}</p>
-        {pie.cuadra === false && <p className="text-xs text-tinta">Los pagos no cuadran con el valor para pagar: se guarda igual, con el aviso.</p>}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button variante="secundario" tamano="sm" className="w-full sm:w-auto" disabled={deshabilitado || pie.valor === null || b.filas.length === 0} onClick={completar}>
-            Completar con el saldo
-          </Button>
-          {pie.valor !== null && pie.diferencia !== null && pie.diferencia < 0 && <span className="num text-xs text-tinta-suave">Falta {s} {montoTexto(-pie.diferencia)}</span>}
+          <span aria-live="polite" className="num flex min-w-0 flex-1 items-baseline gap-1.5 whitespace-nowrap text-xs font-medium">
+            <span className="min-w-0 truncate">{compacto.pagos}</span>
+            {compacto.dif && (
+              <span className="shrink-0">
+                <span aria-hidden="true">· </span>
+                {compacto.dif}
+              </span>
+            )}
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-xs text-tinta-suave">
+            {pieAbierto ? "▲" : "▼"}
+          </span>
+          <span className="sr-only">{pieAbierto ? "Ocultar el detalle del pie" : "Ver el detalle del pie"}</span>
+        </button>
+        <div id={idDetallePie} className={`space-y-1 ${pieAbierto ? "max-sm:mt-1 max-sm:border-t max-sm:border-borde max-sm:pt-2" : "max-sm:hidden"}`}>
+          <p aria-live="polite" className={`num text-sm font-medium ${tonoPie}`}>
+            {textoPie(pie, moneda)}
+          </p>
+          <p className="num text-xs text-tinta-suave">{textoBaseValor(b.conIgv, valor, moneda)}</p>
+          {pie.cuadra === false && <p className="text-xs text-tinta">Los pagos no cuadran con el valor para pagar: se guarda igual, con el aviso.</p>}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button variante="secundario" tamano="sm" className="w-full sm:w-auto" disabled={deshabilitado || pie.valor === null || b.filas.length === 0} onClick={completar}>
+              Completar con el saldo
+            </Button>
+            {pie.valor !== null && pie.diferencia !== null && pie.diferencia < 0 && <span className="num text-xs text-tinta-suave">Falta {s} {montoTexto(-pie.diferencia)}</span>}
+          </div>
         </div>
         {mensajeSaldo && <p className="text-xs font-medium text-alerta">{mensajeSaldo}</p>}
       </div>

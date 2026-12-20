@@ -132,7 +132,7 @@ describe("la hoja agregada: monedas separadas, Vencido, sin OC en tono claro", (
   const hoja = hojaDe();
   const v = vistaHojaPagos(hoja, SIN, filtrosDeParametros(PARAMETROS_HOJA_PAGOS_VACIOS, false));
 
-  it("un bloque por moneda, primero el de más monto", () => {
+  it("un bloque por moneda, en orden fijo (PEN y luego USD; QA 9)", () => {
     expect(v.bloques.map((b) => b.moneda)).toEqual(["PEN", "USD"]);
     const pen = v.bloques[0];
     expect(pen.kpis.vencido.total).toBe(4000);

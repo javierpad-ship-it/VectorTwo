@@ -39,6 +39,13 @@ export type CompraParaHoja = {
 };
 
 const comparar = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Orden FIJO de las monedas en la hoja (QA 9, ficha §4.5): PEN primero, luego USD y luego las demás alfabéticamente. Nunca por monto: el
+ * bloque de cada moneda queda siempre en el mismo sitio aunque cambien las cifras o los filtros.
+ */
+const PRIORIDAD_MONEDA: Readonly<Record<string, number>> = { PEN: 0, USD: 1 };
+export const compararMonedas = (a: string, b: string): number => (PRIORIDAD_MONEDA[a] ?? 2) - (PRIORIDAD_MONEDA[b] ?? 2) || comparar(a, b);
 const estadoDe = (e: string): EstadoCompra => (ESTADOS_COMPRA as readonly string[]).includes(e) ? (e as EstadoCompra) : "confirmada";
 
 /**
@@ -302,7 +309,7 @@ export function agregarHojaPagos(hoja: Pick<HojaPagosApi, "hoy" | "pagos">, filt
       .map(({ porCompra, ...prov }) => ({ ...prov, compras: [...porCompra.values()].sort((a, b) => b.celdas.total.total - a.celdas.total.total || comparar(a.compra.numero, b.compra.numero)) }))
       .sort((a, b) => b.celdas.total.total - a.celdas.total.total || comparar(a.proveedor.nombre, b.proveedor.nombre)),
   }));
-  bloques.sort((a, b) => b.kpis.total_comprometido.total - a.kpis.total_comprometido.total || comparar(a.moneda, b.moneda));
+  bloques.sort((a, b) => compararMonedas(a.moneda, b.moneda));
   return { hoy, mes_actual: mesActual, meses, bloques, partes };
 }
 
@@ -324,6 +331,6 @@ export function resumenSinFormaPago(lista: readonly Pick<SinFormaPagoHojaApi, "f
     total: filtradas.length,
     firmes: firmes.length,
     sin_oc: filtradas.length - firmes.length,
-    valor_firmes: [...porMoneda.entries()].map(([moneda, valor]) => ({ moneda, valor })).sort((a, b) => b.valor - a.valor),
+    valor_firmes: [...porMoneda.entries()].map(([moneda, valor]) => ({ moneda, valor })).sort((a, b) => compararMonedas(a.moneda, b.moneda)),
   };
 }

@@ -55,7 +55,7 @@ export type FilaPago = {
   tipo: TipoPago;
   /** `aaaa-mm-dd` (el `value` del `<input type="date">`). */
   fecha: string;
-  /** Lo escrito en «monto» (con coma o punto decimal). */
+  /** Lo escrito en «monto»: punto decimal y coma de miles, como lo muestra la pantalla («9,440.00»); ver `leerMontoPago`. */
   monto: string;
   /** Lo escrito en «%». */
   pct: string;
@@ -204,7 +204,7 @@ export function cambiarModo(b: BorradorPagos, clave: string, modo: ModoMonto, va
   if (!f || f.modo === modo || f.pagada !== null) return b;
   if (modo === "pct") {
     if (valor === null || valor <= 0) return b;
-    const m = leerNumero(f.monto);
+    const m = montoDeFila(f, valor);
     const pct = m === null ? "" : String(Math.round((m / valor) * 100 * 100) / 100);
     return cambiarFila(b, clave, { modo, pct });
   }
@@ -212,9 +212,30 @@ export function cambiarModo(b: BorradorPagos, clave: string, modo: ModoMonto, va
   return cambiarFila(b, clave, { modo, monto: monto === null ? f.monto : String(monto) });
 }
 
-/** El monto de una fila: lo escrito, o el % sobre el valor para pagar a 2 decimales. `null` si no se puede saber. */
+/**
+ * Un monto escrito en el editor de pagos (QA 1 de la 08p): el punto es el decimal y la coma, el separador de miles, igual que como la pantalla
+ * muestra los montos («9,440.00»). «9,440», «9,440.00», «9440» y «9440.5» valen lo que dicen; los espacios se ignoran. Una coma que no separa
+ * grupos de tres cifras («9,44», «94,40», «9,4400», «1,2,3») es ambigua: se rechaza con un mensaje y NUNCA se reinterpreta como decimal.
+ * `valor: null` = vacío. No usa `leerNumero` de la captura de líneas, donde la coma sí es decimal.
+ */
+export function leerMontoPago(texto: string): { valor: number | null } | { error: string } {
+  const t = texto.replace(/\s/g, "");
+  if (t === "") return { valor: null };
+  if (t.includes(",")) {
+    if (!/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return { error: `«${t}» no es un monto claro: usa punto para los decimales y coma solo para los miles (p. ej. 9,440.00).` };
+    return { valor: Number(t.replace(/,/g, "")) };
+  }
+  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return { error: "Escribe el monto en números (p. ej. 9,440.00)." };
+  return { valor: Number(t) };
+}
+
+/** El monto de una fila: lo escrito, o el % sobre el valor para pagar a 2 decimales. `null` si no se puede saber (vacío o mal escrito). */
 export function montoDeFila(f: Pick<FilaPago, "modo" | "monto" | "pct">, valor: number | null): number | null {
-  if (f.modo === "monto") return leerNumero(f.monto);
+  if (f.modo === "monto") {
+    const m = leerMontoPago(f.monto);
+    return "error" in m ? null : m.valor;
+  }
+  /** El % no lleva miles: ahí la coma sigue siendo decimal («12,5»), como en el resto de la captura. */
   const pct = leerNumero(f.pct);
   if (pct === null || valor === null) return null;
   return redondear2((valor * pct) / 100);
@@ -237,8 +258,10 @@ export type PieEditor = {
   total: number;
   diferencia: number | null;
   diferenciaPct: number | null;
-  /** `null` sin valor comparable; si no, si la diferencia está dentro de ±1.00. */
+  /** `null` sin valor comparable o sin partes; si no, si la diferencia está dentro de ±1.00. */
   cuadra: boolean | null;
+  /** Sin ninguna parte: el pie no habla de cuadre, pide la forma de pago (QA 3). */
+  sinPartes: boolean;
 };
 
 /** Valor para pagar del borrador (con la casilla tal como está): `null` si falta el costo o el IGV. */
@@ -246,20 +269,39 @@ export const valorDelBorrador = (b: Pick<BorradorPagos, "conIgv">, v: ValorCompr
 
 export function calcularPie(b: BorradorPagos, v: ValorCompra): PieEditor {
   const valor = valorDelBorrador(b, v);
+  if (b.filas.length === 0) return { valor, total: 0, diferencia: null, diferenciaPct: null, cuadra: null, sinPartes: true };
   const total = redondear2(b.filas.reduce((a, f) => a + (montoDeFila(f, valor) ?? 0), 0));
-  if (valor === null) return { valor, total, diferencia: null, diferenciaPct: null, cuadra: null };
+  if (valor === null) return { valor, total, diferencia: null, diferenciaPct: null, cuadra: null, sinPartes: false };
   const diferencia = redondear2(total - valor);
   const diferenciaPct = valor === 0 ? null : Math.round((diferencia / valor) * 1000) / 10;
-  return { valor, total, diferencia, diferenciaPct, cuadra: Math.abs(diferencia) <= TOLERANCIA_CUADRE_PAGOS + 1e-9 };
+  return { valor, total, diferencia, diferenciaPct, cuadra: Math.abs(diferencia) <= TOLERANCIA_CUADRE_PAGOS + 1e-9, sinPartes: false };
 }
 
 const pctTexto = (n: number | null): string => (n === null ? "" : ` (${formatearDecimal(n, 1)} %)`);
 
-/** «Valor para pagar: S/ 9,440.00 · Pagos: S/ 9,440.00 · Diferencia: 0.00 (0.0 %)». Sin valor, solo los pagos. */
+/** «Valor para pagar: S/ 9,440.00 · Pagos: S/ 9,440.00 · Diferencia: 0.00 (0.0 %)». Sin valor, solo los pagos; sin partes, «Indica la forma de pago.». */
 export function textoPie(p: PieEditor, moneda: Moneda): string {
   const s = simboloMoneda(moneda);
+  if (p.sinPartes) return MENSAJE_SIN_PAGOS;
   if (p.valor === null) return `Pagos: ${s} ${montoTexto(p.total)}`;
   return `Valor para pagar: ${s} ${montoTexto(p.valor)} · Pagos: ${s} ${montoTexto(p.total)} · Diferencia: ${montoTexto(p.diferencia ?? 0)}${pctTexto(p.diferenciaPct)}`;
+}
+
+/**
+ * El pie compacto del celular (QA 2), en una sola línea: «Pagos S/ 9,032.00 de 9,440.00» y, aparte, «Dif -408.00» (la diferencia nunca se
+ * corta: si no cabe, se acorta lo de los pagos); el detalle se abre al tocarlo. El símbolo va una vez para que quepa a 390 px.
+ */
+export function partesPieCompacto(p: PieEditor, moneda: Moneda): { pagos: string; dif: string | null } {
+  const s = simboloMoneda(moneda);
+  if (p.sinPartes) return { pagos: MENSAJE_SIN_PAGOS, dif: null };
+  if (p.valor === null) return { pagos: `Pagos ${s} ${montoTexto(p.total)}`, dif: "valor sin calcular" };
+  return { pagos: `Pagos ${s} ${montoTexto(p.total)} de ${montoTexto(p.valor)}`, dif: `Dif ${montoTexto(p.diferencia ?? 0)}` };
+}
+
+/** El pie compacto en un solo texto: «Pagos S/ 9,032.00 de 9,440.00 · Dif -408.00». */
+export function textoPieCompacto(p: PieEditor, moneda: Moneda): string {
+  const { pagos, dif } = partesPieCompacto(p, moneda);
+  return dif === null ? pagos : `${pagos} · ${dif}`;
 }
 
 /** El renglón gris de debajo (M3): «Costo vigente S/ 8,000.00 + IGV 18 %» o «sin IGV»; sin costo completo, cuántas líneas faltan. */
@@ -334,7 +376,9 @@ export function validarPagos(b: BorradorPagos, valor: number | null, hoy: string
     if (!FECHA.test(f.fecha)) e.fecha = "Escribe la fecha probable de pago.";
     else if (f.fecha < FECHA_MIN_PAGO || f.fecha > tope) e.fecha = `La fecha debe estar entre ${FECHA_MIN_PAGO.slice(0, 4)} y dentro de ${ANIOS_MAX_PAGO} años.`;
     const m = montoDeFila(f, valor);
+    const leido = f.modo === "monto" ? leerMontoPago(f.monto) : null;
     if (f.modo === "pct" && valor === null) e.monto = "Sin valor para pagar no se puede usar «%»: escribe el monto.";
+    else if (leido && "error" in leido) e.monto = leido.error;
     else if (m === null || m <= 0) e.monto = "El monto debe ser mayor que 0.";
     else if (f.modo === "monto" && !dosDecimales(m)) e.monto = "El monto admite hasta dos decimales.";
     if (e.fecha || e.monto) errores.filas[f.clave] = e;

@@ -3,6 +3,7 @@ import { esTipoPago, fechaPagoCorta, montoTexto, simboloMoneda } from "./pagos";
 import {
   agregarHojaPagos,
   columnaDePago,
+  compararMonedas,
   filtrarPagosHoja,
   FILTROS_HOJA_PAGOS_DEFECTO,
   type BloqueMonedaHojaPagos,
@@ -106,14 +107,18 @@ export const quitarFiltrosHojaPagos = (p: ParametrosHojaPagos): ParametrosHojaPa
  */
 export type PartesMarcadas = ReadonlyMap<string, PagoApi>;
 
-/** La hoja con las marcas de la visita aplicadas (conserva compra, mes y avisos de la parte). */
+/** La hoja con las marcas de la visita aplicadas (conserva compra y mes; los avisos, según `parteActualizada`). */
 export function hojaConMarcadas(hoja: HojaPagosApi, marcadas: PartesMarcadas): HojaPagosApi {
   if (marcadas.size === 0) return hoja;
-  return { ...hoja, pagos: hoja.pagos.map((p) => (marcadas.has(p.id) ? { ...p, ...marcadas.get(p.id)! } : p)) };
+  return { ...hoja, pagos: hoja.pagos.map((p) => (marcadas.has(p.id) ? parteActualizada(p, marcadas.get(p.id)!) : p)) };
 }
 
-/** La parte tal como queda tras marcarla o desmarcarla (la respuesta de la API, con la compra y los avisos de la hoja). */
-export const parteActualizada = (p: PagoHojaApi, nueva: PagoApi): PagoHojaApi => ({ ...p, ...nueva });
+/**
+ * La parte tal como queda tras marcarla o desmarcarla (la respuesta de la API, con la compra de la hoja). QA 8: una parte recién pagada ya no
+ * lleva avisos (ni «Fecha ya pasada» ni los de la compra, que siguen en sus partes sin pagar): los avisos de la hoja son de lo que falta pagar.
+ * Desmarcada, vuelve con los avisos de la lectura (que se hizo con la parte sin pagar).
+ */
+export const parteActualizada = (p: PagoHojaApi, nueva: PagoApi): PagoHojaApi => ({ ...p, ...nueva, avisos: nueva.pagado ? [] : p.avisos });
 
 // ─── Textos de celdas y KPIs ───
 
@@ -278,6 +283,8 @@ export function vistaHojaPagos(hoja: HojaPagosApi, marcadas: PartesMarcadas, fil
     agregada.bloques.push(bloque);
     detalle.set(moneda, detalleConMarcadas(bloque, conMarcas, marcadas, filtros, agregada.meses));
   }
+  // QA 9: el bloque armado aquí también va en el orden fijo de monedas (PEN, USD, las demás).
+  agregada.bloques.sort((a, b) => compararMonedas(a.moneda, b.moneda));
   return { ...agregada, detalle };
 }
 

@@ -44,6 +44,20 @@ export const CLASE_PIE_FIJO = "md:sticky md:bottom-0 md:z-20";
  */
 export const CLASE_COLUMNA_FIJA = "sticky left-0 z-10 shadow-[inset_-1px_0_0_var(--color-borde)]";
 
+/**
+ * 08p (QA 10): columna fija a la DERECHA (la última; p. ej. «Total» en Pagos comprometidos). Línea izquierda y una sombra hacia la izquierda
+ * (`--sombra-columna-fija`) en UNA sola clase `shadow-`: avisa que la tabla sigue por debajo al desplazar. Con fondo opaco aparte.
+ */
+export const CLASE_COLUMNA_FIJA_DERECHA = "sticky right-0 z-10 shadow-[inset_1px_0_0_var(--color-borde),-6px_0_6px_-4px_var(--sombra-columna-fija)]";
+
+/** Celda fija a la derecha del último renglón del encabezado: línea izquierda, línea de abajo y la sombra, en una sola clase. */
+export const CLASE_ESQUINA_ENCABEZADO_DERECHA =
+  "sticky right-0 z-30 shadow-[inset_1px_0_0_var(--color-borde),inset_0_-1px_0_var(--color-borde),-6px_0_6px_-4px_var(--sombra-columna-fija)]";
+
+/** Celda fija a la derecha del pie: línea izquierda, línea de arriba y la sombra, en una sola clase. */
+export const CLASE_ESQUINA_PIE_DERECHA =
+  "sticky right-0 z-30 shadow-[inset_1px_0_0_var(--color-borde),inset_0_1px_0_var(--color-borde),-6px_0_6px_-4px_var(--sombra-columna-fija)]";
+
 /** Celda fija del encabezado **sin** línea abajo (p. ej. el `th` de dos renglones de la Matriz, cuya línea inferior pone otra fila). */
 export const CLASE_ESQUINA_SUPERIOR = "sticky left-0 z-30 shadow-[inset_-1px_0_0_var(--color-borde)]";
 

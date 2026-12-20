@@ -1641,7 +1641,13 @@ export const fallaPago = (e: ErrorPago): Salida<never> => falla(e.detalle ? erro
  * `compra_escribir_pagos` y los motivos `{ ok: false }` propios de pagos. `null` si no es de pagos (lo traduce quien llama).
  */
 export function errorDeRpcPago(r: RespuestaRpc): ErrorPago | null {
-  if (r.error) return errorDePagoDb(r.error.code, r.error.details);
+  if (r.error) {
+    const e = errorDePagoDb(r.error.code, r.error.details);
+    // Un CP002 o CP003 significa que la validación de la API dejó pasar algo que la base no admite: queda en el log con su `detail` (que la
+    // respuesta no lleva, QA 4).
+    if (e && r.error.code !== "CP001") registrarErrorDb(r.error, "compras: la base rechazó la forma de pago");
+    return e;
+  }
   const data = r.data;
   if (data !== null && typeof data === "object" && !Array.isArray(data) && (data as Record<string, unknown>).ok === false) {
     const motivo = (data as Record<string, unknown>).motivo;
