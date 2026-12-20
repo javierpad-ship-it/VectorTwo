@@ -17,9 +17,16 @@
 --     desestimada, cancelada después de la OC, `esperado` distinto, dos veces, perfil inactivo, dos partes de la misma compra sin chocar;
 --   * `desmarcar_pago_compra`: perfil comprador aunque el actor diga admin, sin motivo, ok con evento y motivo, parte sin pagar, parte de
 --     otra compra.
+-- Desde la 0066 (marcador 08P1b, ajustes tras QA y seguridad) el humo aplica también la 0066 (dos veces) después de la 0065, para probar
+-- las funciones VIGENTES, y suma la sección 8:
+--   * lista blanca de roles: un rol que no es ninguno de los cuatro (se simula ampliando `perfiles_rol_check` dentro de la transacción)
+--     recibe `sin_permiso` en `guardar_pagos_compra` y en `marcar_pago_compra` sin escribir nada; admin y gerente_compras siguen sin
+--     restricción en el borrador de otro;
+--   * textos del historial: los resúmenes de `marcar_pago` y `desmarcar_pago` llevan la fecha «15-mar-27» (comparación exacta, con una
+--     lista de meses propia del humo) y «se quitó» con tilde.
 --
 -- CÓMO CORRERLO (solo en la base LOCAL de pruebas, nunca contra un proyecto Supabase), DESDE LA RAÍZ DEL REPO (el humo incluye la
--- migración con `\i supabase/migrations/0065_forma_de_pago.sql`):
+-- migración con `\i supabase/migrations/0065_forma_de_pago.sql` y luego la 0066):
 --   1. service postgresql start            (o pg_ctlcluster 16 main start)
 --   2. bash scripts/validar-migraciones-local.sh
 --   3. bash scripts/correr-humos.sh scripts/humo-0065.sql
@@ -40,6 +47,9 @@ create temp table antes as
 \o /dev/null
 \i supabase/migrations/0065_forma_de_pago.sql
 \i supabase/migrations/0065_forma_de_pago.sql
+-- La 0065 deja las funciones de su versión; la 0066 las reemplaza por las vigentes (y también se aplica dos veces: idempotente).
+\i supabase/migrations/0066_forma_de_pago_ajustes.sql
+\i supabase/migrations/0066_forma_de_pago_ajustes.sql
 \o
 
 create temp table r (n serial, caso text, ok boolean);
@@ -57,6 +67,11 @@ create or replace function pg_temp.m(o integer) returns date language sql stable
   select (date_trunc('month', now() at time zone 'America/Lima') + make_interval(months => o))::date $f$;
 create or replace function pg_temp.hoy() returns date language sql stable as $f$ select (now() at time zone 'America/Lima')::date $f$;
 create or replace function pg_temp.f(d date) returns text language sql immutable as $f$ select to_char(d, 'YYYY-MM-DD') $f$;
+-- «15-mar-27», el rótulo de fecha del historial de pagos (0066), con su PROPIA lista de meses es-PE («set» para septiembre): así el humo no
+-- se compara contra la misma expresión que prueba.
+create or replace function pg_temp.fc(d date) returns text language sql immutable as $f$
+  select to_char(d, 'DD') || '-' || (array['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'set', 'oct', 'nov', 'dic'])[extract(month from d)::integer]
+         || '-' || to_char(d, 'YY') $f$;
 -- Actor como lo arma la API (`perfil_id`, `nombre` y, para el comprador, `restringido`), con el nombre que se quiera para probar que la
 -- base lo ignora donde debe.
 create or replace function pg_temp.act(n integer, extra jsonb default '{}'::jsonb) returns jsonb language sql as $f$
@@ -443,7 +458,7 @@ insert into r (caso, ok) values
             and updated_by_id = pg_temp.id(3) and updated_by_nombre = 'Humo 65 G'
        from public.compras where id = pg_temp.kk('OC'))
     and (select antes ->> 'pagado_el' is null and despues ->> 'pagado_el' = pg_temp.f(pg_temp.hoy() - 1) and linea_id is null
-                and resumen like 'Pagos: Crédito 1 de 2 (PEN 4,720.00) · pagado el %' and usuario_nombre = 'Humo 65 C1' and perfil_id = pg_temp.id(4)
+                and resumen = 'Pagos: Crédito 1 de 2 (PEN 4,720.00) · pagado el ' || pg_temp.fc(pg_temp.hoy() - 1) and usuario_nombre = 'Humo 65 C1' and perfil_id = pg_temp.id(4)
            from public.compra_eventos where compra_id = pg_temp.kk('OC') and accion = 'marcar_pago' and antes ->> 'id' = pg_temp.kk('OC_1')::text)),
   ('dos personas marcan dos partes distintas de la misma compra: las dos pasan (G marca «Crédito 2 de 2»)',
     (pg_temp.rs('m_g') ->> 'ok')::boolean
@@ -572,7 +587,8 @@ insert into r (caso, ok) values
   ('desmarcar sube pagos_revision, no revision; evento desmarcar_pago con el motivo recortado y la parte antes/despues',
     (select revision = (select revision from snap2) and pagos_revision = (select pagos_revision from snap2) + 1 from public.compras where id = pg_temp.kk('OC'))
     and (select motivo = 'Pago devuelto por el banco' and antes ->> 'pagado_el' is not null and despues ->> 'pagado_el' is null
-                and despues ? 'pagado_el' and resumen like 'Pagos: Crédito 1 de 3 %se quito la marca de pagado%' and perfil_id = pg_temp.id(3)
+                and despues ? 'pagado_el' and perfil_id = pg_temp.id(3)
+                and resumen = 'Pagos: Crédito 1 de 3 (PEN 4,720.00) · se quitó la marca de pagado del ' || pg_temp.fc(pg_temp.hoy() - 1)
            from public.compra_eventos where compra_id = pg_temp.kk('OC') and accion = 'desmarcar_pago')),
   ('una vez desmarcada, la parte ya se puede cambiar (guardar con la pagos_revision vigente)',
     (pg_temp.guardar(pg_temp.kk('OC'), (select pagos_revision from public.compras where id = pg_temp.kk('OC')), true,
@@ -591,6 +607,63 @@ insert into r (caso, ok) values
     pg_temp.como('authenticated', 'select public.crear_compra_con_pagos(''{}''::jsonb, ''{}''::jsonb)') = '42501'
     and pg_temp.como('anon', format('select public.guardar_pagos_compra(%L::uuid, 0, true, ''[]''::jsonb, null, ''{}''::jsonb)', pg_temp.kk('OC'))) = '42501'
     and pg_temp.como('authenticated', 'select count(*) from public.compra_pagos') = '42501');
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- 8. Ajustes de la 0066 (08P1b): lista blanca de roles y textos del historial
+-- ---------------------------------------------------------------------------------------------------------------------
+insert into r (caso, ok) values
+  ('0066 aplicada dos veces dentro del humo sin error, registrada una sola vez en migraciones_aplicadas (marcador 08P1b)',
+    (select count(*) from public.migraciones_aplicadas where nombre = '0066_forma_de_pago_ajustes' and nota like '%08P1b%') = 1),
+  ('0066: las definiciones vigentes ya no llevan DD/MM/YYYY ni «se quito» sin tilde, y usan compra_mes_corto',
+    (select bool_and(pg_get_functiondef(to_regprocedure(sig)) not like '%DD/MM/YYYY%'
+                     and pg_get_functiondef(to_regprocedure(sig)) like '%compra_mes_corto%')
+       from (values ('public.marcar_pago_compra(uuid, uuid, date, jsonb, jsonb)'), ('public.desmarcar_pago_compra(uuid, uuid, text, jsonb, jsonb)')) v(sig))
+    and pg_get_functiondef('public.desmarcar_pago_compra(uuid, uuid, text, jsonb, jsonb)'::regprocedure) like '%se quitó la marca de pagado%'
+    and pg_get_functiondef('public.desmarcar_pago_compra(uuid, uuid, text, jsonb, jsonb)'::regprocedure) not like '%se quito %'),
+  ('rotulo de fecha: 15-mar-27 y 01-set-26 (septiembre como «set», igual que MESES_CORTOS)',
+    pg_temp.fc(date '2027-03-15') = '15-mar-27' and pg_temp.fc(date '2026-09-01') = '01-set-26');
+
+-- Un rol que no es ninguno de los cuatro: se simula el «rol nuevo de mañana» ampliando el check de `perfiles` DENTRO de la transacción del
+-- humo (termina en rollback; la base local no cambia).
+alter table public.perfiles
+  drop constraint if exists perfiles_rol_check,
+  add constraint perfiles_rol_check check (rol in ('admin', 'planner', 'comprador', 'gerente_compras', 'lector_humo'));
+insert into auth.users (id, email) values (pg_temp.id(8), 'h65-8@example.invalid');
+insert into public.perfiles (id, email, nombre, rol, activo) values (pg_temp.id(8), 'h65-8@example.invalid', 'Humo 65 L', 'lector_humo', true);
+
+insert into k
+  select 'OC_libre', p.id from public.compra_pagos p where p.compra_id = pg_temp.kk('OC') and p.pagado_el is null order by p.fecha, p.id limit 1;
+create temp table snap3 as
+  select id, pagos_revision, updated_at from public.compras where id in (pg_temp.kk('C1'), pg_temp.kk('OC'));
+create temp table eventos3 as select count(*)::integer as n from public.compra_eventos;
+
+insert into res values
+  ('l_guardar_borr', pg_temp.guardar(pg_temp.kk('C1'), (select pagos_revision from public.compras where id = pg_temp.kk('C1')), false,
+      jsonb_build_array(pg_temp.pp('contado', pg_temp.m(2), 12000)), null, pg_temp.act(8))),
+  ('l_guardar_oc', pg_temp.guardar(pg_temp.kk('OC'), (select pagos_revision from public.compras where id = pg_temp.kk('OC')), true,
+      pg_temp.lista_oc(4000, pg_temp.m(1), true), 'x', pg_temp.act(8, '{"rol": "admin", "restringido": false}'))),
+  ('l_marcar', pg_temp.marcar(pg_temp.kk('OC'), pg_temp.kk('OC_libre'), pg_temp.hoy(), pg_temp.esp(pg_temp.kk('OC_libre')),
+      pg_temp.act(8, '{"rol": "admin"}')));
+insert into r (caso, ok) values
+  ('rol fuera de la lista blanca (aunque el actor diga admin): guardar_pagos_compra -> sin_permiso, en borrador y con OC',
+    pg_temp.motivo(pg_temp.rs('l_guardar_borr')) = 'sin_permiso' and pg_temp.motivo(pg_temp.rs('l_guardar_oc')) = 'sin_permiso'),
+  ('rol fuera de la lista blanca: marcar_pago_compra -> sin_permiso',
+    pg_temp.motivo(pg_temp.rs('l_marcar')) = 'sin_permiso'),
+  ('los rechazos del rol desconocido no escribieron nada (partes, pagos_revision, updated_at, eventos)',
+    (select count(*) from snap3 s join public.compras c using (id)
+      where c.pagos_revision = s.pagos_revision and c.updated_at = s.updated_at) = 2
+    and (select pagado_el is null from public.compra_pagos where id = pg_temp.kk('OC_libre'))
+    and (select count(*) from public.compra_eventos) = (select n from eventos3));
+
+-- Control: los roles de la lista siguen como antes. G (gerente_compras) y A (admin) guardan en el borrador de C1, que no es suyo.
+insert into res values ('l_g', pg_temp.guardar(pg_temp.kk('C1'), (select pagos_revision from public.compras where id = pg_temp.kk('C1')), false,
+    jsonb_build_array(pg_temp.pp('contado', pg_temp.m(2), 12000)), null, pg_temp.act(3)));
+insert into res values ('l_a', pg_temp.guardar(pg_temp.kk('C1'), (select pagos_revision from public.compras where id = pg_temp.kk('C1')), false,
+    jsonb_build_array(pg_temp.pp('contado', pg_temp.m(2), 11000)), null, pg_temp.act(1)));
+insert into r (caso, ok) values
+  ('gerente_compras y admin guardan en el borrador de otro: ok (sin restricción por su rol)',
+    (pg_temp.rs('l_g') ->> 'ok')::boolean and (pg_temp.rs('l_a') ->> 'ok')::boolean
+    and (select count(*) from public.compra_pagos where compra_id = pg_temp.kk('C1')) = 1);
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Resultado
