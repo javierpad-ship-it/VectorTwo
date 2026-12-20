@@ -559,6 +559,7 @@ export type BarraRegistro = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea
   etapas: readonly string[];
   grupo: string | null;
   sinAprobacion: boolean;
+  sinFormaPago: boolean;
   proveedor: string | null;
   origen: string | null;
   desde: string | null;
@@ -590,6 +591,7 @@ export function hayFiltrosAparteDelAlcance(pantalla: PantallaCompras, p: BarraHu
     r.etapas.length > 0 ||
     r.grupo !== null ||
     r.sinAprobacion ||
+    r.sinFormaPago ||
     r.proveedor !== null ||
     r.origen !== null ||
     r.desde !== null ||
@@ -619,6 +621,7 @@ export function quitarFiltros<T extends BarraHuecos | BarraFlujo | BarraRegistro
     etapas: [],
     grupo: null,
     sinAprobacion: false,
+    sinFormaPago: false,
     proveedor: null,
     origen: null,
     desde: null,

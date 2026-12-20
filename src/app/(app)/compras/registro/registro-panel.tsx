@@ -7,13 +7,13 @@ import { esAdmin, limitaComprarASusGm, puedeEditarMaestros, type Rol } from "@/l
 import { ETIQUETA_AVISO_AGRUPADOR, type AvisoDetalleApi, type EntregaSinEmbarqueApi } from "@/lib/compras/agrupadores/tipos-api";
 import { useOpciones, useViajes } from "@/lib/compras/agrupadores/use-agrupadores";
 import { puedeImportar } from "@/lib/compras/permisos";
-import type { CompraApi, EntregaLineaApi, LineaCompraApi, RecepcionLineaApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
+import type { CompraApi, EntregaLineaApi, LineaCompraApi, PagoApi, RecepcionLineaApi, RespuestaEdicionApi } from "@/lib/compras/tipos-api";
 import { quitarIngreso, urlCompras, useAccion, useAprobadores, useCompra, useCompras, useMarcas, useProveedores } from "@/lib/compras/use-compras";
 import { api } from "@/lib/api-client";
 import type { AccionEtapa } from "@/lib/compras/tipos";
 import { NOMBRE_ARCHIVO_COMPRAS } from "@/lib/flujo/excel";
 import { useHuecos } from "@/lib/flujo/use-flujo";
-import { plural } from "@/lib/formato";
+import { fechaPantalla, plural } from "@/lib/formato";
 import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
 import { Alert } from "@/components/ui/alert";
 import { BotonVolver } from "@/components/ui/boton-volver";
@@ -49,6 +49,8 @@ import { useCatalogoCaptura } from "@/components/compras/use-catalogo-captura";
 import { textoAvisoCaptura, textoCompraCreada, textosRespuestaEdicion } from "@/components/compras/vista-captura";
 import { destinoVolver, mensajeEnRecorrido, normalizarContexto, TEXTO_HUECO_NO_CAMBIA } from "@/components/compras/vista-hueco-compra";
 import { DialogoCancelar } from "@/components/compras/dialogo-cancelar";
+import { DialogoDesmarcarPago, DialogoFormaPago, DialogoMarcarPago } from "@/components/compras/dialogos-pagos";
+import { rotuloParte, TEXTO_PAGOS_CAMBIARON } from "@/components/compras/vista-pagos";
 import { DialogoIngreso } from "@/components/compras/dialogo-ingreso";
 import { DialogoViajeCompra } from "@/components/compras/dialogo-viaje-compra";
 import { fechaLima } from "@/components/compras/formato";
@@ -92,6 +94,10 @@ type Dialogo =
   | { tipo: "respuestaSa"; modo: RespuestaSa }
   // 08k §4.3: «Completar contacto» desde el aviso del detalle (la ficha del proveedor en un diálogo).
   | { tipo: "contactoProveedor" }
+  // 08p §4.2: editar o completar la forma de pago, marcar y desmarcar una parte.
+  | { tipo: "pagos" }
+  | { tipo: "marcarPago"; pago: PagoApi }
+  | { tipo: "desmarcarPago"; pago: PagoApi }
   | null;
 /** `acciones`: botones dentro del aviso (08h §12.6: «Reenviar a SA…» o «Enviar a SA por correo…» tras aprobar como JPA). */
 /** `volver`: 08i §4.5, el enlace «Volver al hueco» dentro del aviso de la compra creada desde un hueco. */
@@ -243,6 +249,13 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
 
   async function recargarTodo() {
     await Promise.all([compras.recargar(), detalle.recargar(), cabecera.recargar()]);
+  }
+
+  /** 08p (§4.2): un `409 pagos_cambio` / `pago_cambio` (u otro «ya no es lo que ves»): cierra el diálogo, relee la compra y avisa. */
+  async function pagosCambiaron(texto: string) {
+    setDialogo(null);
+    setMensaje({ tono: "aviso", texto: `${TEXTO_PAGOS_CAMBIARON} ${texto}` });
+    await recargarTodo();
   }
 
   /** Tras guardar una edición (cabecera o línea): el mensaje con sus avisos y la compra al día. */
@@ -449,6 +462,20 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             }
             onConfirmarCompra={puedeEscribir ? () => setDialogo({ tipo: "confirmar" }) : undefined}
             onCompletarContacto={() => setDialogo({ tipo: "contactoProveedor" })}
+            pagos={{
+              onEditar: () => {
+                setMensaje(null);
+                setDialogo({ tipo: "pagos" });
+              },
+              onMarcar: (pago) => {
+                setMensaje(null);
+                setDialogo({ tipo: "marcarPago", pago });
+              },
+              onDesmarcar: (pago) => {
+                setMensaje(null);
+                setDialogo({ tipo: "desmarcarPago", pago });
+              },
+            }}
             aprobadores={aprobadores.datos}
             onEtapa={(boton) => {
               setMensaje(null);
@@ -476,6 +503,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         {compraAbierta && dialogo?.tipo === "etapa" && (
           <DialogoEtapa
             compra={compraAbierta}
+            onCompletarFormaPago={compraAbierta.puede.editar_pagos ? () => setDialogo({ tipo: "pagos" }) : undefined}
             accion={dialogo.accion}
             sustitucion={dialogo.sustitucion}
             onRecargar={recargarTodo}
@@ -571,6 +599,7 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
         {compraAbierta && dialogo?.tipo === "confirmar" && (
           <DialogoConfirmarCompra
             compra={compraAbierta}
+            onCompletarFormaPago={compraAbierta.puede.editar_pagos ? () => setDialogo({ tipo: "pagos" }) : undefined}
             onRecargar={recargarTodo}
             onCerrar={() => setDialogo(null)}
             onConfirmada={async (c) => {
@@ -639,6 +668,51 @@ export function RegistroPanel({ rol, perfilId, viajeActivoInicial }: { rol: Rol;
             onCancelada={async (c) => {
               setDialogo(null);
               setMensaje({ tono: "exito", texto: c.saldo_cerrado ? `${c.numero}: saldo cancelado; la compra queda como recibida parcialmente.` : `${c.numero} cancelada: deja de contar en el flujo.` });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "pagos" && (
+          <DialogoFormaPago
+            compra={compraAbierta}
+            hoy={hoyFecha}
+            onCerrar={() => setDialogo(null)}
+            onConflicto={pagosCambiaron}
+            onGuardado={async (r) => {
+              setDialogo(null);
+              const avisos = r.forma_pago.avisos.map((a) => a.texto);
+              setMensaje({ tono: avisos.length > 0 ? "info" : "exito", texto: `Forma de pago de ${compraAbierta.numero} guardada. Queda en el historial.`, avisos });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "marcarPago" && (
+          <DialogoMarcarPago
+            compraId={compraAbierta.id}
+            compraNumero={compraAbierta.numero}
+            moneda={compraAbierta.moneda}
+            pago={dialogo.pago}
+            hoy={hoyFecha}
+            onCerrar={() => setDialogo(null)}
+            onConflicto={pagosCambiaron}
+            onHecho={async (r) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: `${rotuloParte(r.pago)} de ${compraAbierta.numero} marcado como pagado el ${fechaPantalla(r.pago.pagado?.el ?? r.pago.fecha)}. Queda en el historial.` });
+              await recargarTodo();
+            }}
+          />
+        )}
+        {compraAbierta && dialogo?.tipo === "desmarcarPago" && (
+          <DialogoDesmarcarPago
+            compraId={compraAbierta.id}
+            compraNumero={compraAbierta.numero}
+            moneda={compraAbierta.moneda}
+            pago={dialogo.pago}
+            onCerrar={() => setDialogo(null)}
+            onConflicto={pagosCambiaron}
+            onHecho={async (r) => {
+              setDialogo(null);
+              setMensaje({ tono: "exito", texto: `${rotuloParte(r.pago)} de ${compraAbierta.numero} vuelve a estar por pagar. Queda en el historial con el motivo.` });
               await recargarTodo();
             }}
           />

@@ -57,6 +57,7 @@ export function etiquetasRegistro(p: ParametrosCompras, n: NombresEtiquetasRegis
   if (p.porConfirmar) xs.push({ id: "por_confirmar", texto: "Por confirmar", cambios: { porConfirmar: false } });
   if (p.hitosVencidos) xs.push({ id: "hitos_vencidos", texto: "Con hitos vencidos", cambios: { hitosVencidos: false } });
   if (p.sinAprobacion) xs.push({ id: "sin_aprobacion", texto: "Sin aprobación", cambios: { sinAprobacion: false } });
+  if (p.sinFormaPago) xs.push({ id: "sin_forma_pago", texto: "Sin forma de pago", cambios: { sinFormaPago: false } });
   const etapa = textoEtiquetaVarios(
     "Etapa",
     p.etapas.map((e) => ETIQUETA_ETAPA[e]),
@@ -208,8 +209,18 @@ export function BarraFiltrosCompras({
                   { id: "hitos_vencidos", label: "Con hitos vencidos", title: "Compras con algún hito (zarpe, arribo, ingreso…) que debía ocurrir y todavía no figura como ocurrido" },
                   { id: "sin_aprobacion", label: "Sin aprobación", title: `Solo las compras con OC emitida sin JPA ni SA. ${AYUDA_SIN_APROBACION}.` },
                 ]}
-                valor={[...(parametros.porConfirmar ? ["por_confirmar"] : []), ...(parametros.hitosVencidos ? ["hitos_vencidos"] : []), ...(parametros.sinAprobacion ? ["sin_aprobacion"] : [])]}
-                onCambiar={(ids) => onCambiar({ porConfirmar: ids.includes("por_confirmar"), hitosVencidos: ids.includes("hitos_vencidos"), sinAprobacion: ids.includes("sin_aprobacion") })}
+                valor={[
+                  ...(parametros.porConfirmar ? ["por_confirmar"] : []),
+                  ...(parametros.hitosVencidos ? ["hitos_vencidos"] : []),
+                  ...(parametros.sinAprobacion ? ["sin_aprobacion"] : []),
+                ]}
+                onCambiar={(ids) =>
+                  onCambiar({
+                    porConfirmar: ids.includes("por_confirmar"),
+                    hitosVencidos: ids.includes("hitos_vencidos"),
+                    sinAprobacion: ids.includes("sin_aprobacion"),
+                  })
+                }
               />
             </div>
             <SelectMultiple
@@ -228,6 +239,12 @@ export function BarraFiltrosCompras({
                     {ETIQUETA_ORIGEN_COMPRA[o]}
                   </option>
                 ))}
+              </Select>
+            </Field>
+            <Field label="Forma de pago">
+              <Select value={parametros.sinFormaPago ? "sin" : ""} onChange={(e) => onCambiar({ sinFormaPago: e.target.value === "sin" })}>
+                <option value="">Todas</option>
+                <option value="sin">Sin forma de pago</option>
               </Select>
             </Field>
             <SelectFiltroId etiqueta="Marca" valor={parametros.marca} opciones={marcas} textoTodos="Todas" cargando={cargando?.marcas} onCambiar={(marca) => onCambiar({ marca })} />

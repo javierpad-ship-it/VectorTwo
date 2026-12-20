@@ -91,8 +91,9 @@ describe("08i · recorrido «hueco → compra»", () => {
       const c = sinComentarios(fuente(f));
       expect(c, f).not.toMatch(/\bapi\.(get|post|put|patch|delete)\b|["'`]\/api\//);
     }
-    // El cuerpo de «Guardar compra» sale de `validarNuevaCompra(cabecera, líneas)`: el contexto no entra.
-    expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toMatch(/validarNuevaCompra\(\s*cabecera,\s*lineas\.map\(\(l\) => l\.cuerpo\),?\s*\)/);
+    // El cuerpo de «Guardar compra» sale de `validarNuevaCompra(cabecera, líneas, forma de pago)` (08p: la forma de pago es obligatoria): el
+    // contexto del hueco no entra.
+    expect(sinComentarios(fuente("src/components/compras/nueva-compra.tsx"))).toMatch(/validarNuevaCompra\(\s*cabecera,\s*lineas\.map\(\(l\) => l\.cuerpo\),\s*formaPago\.cuerpo,?\s*\)/);
   });
 
   it("R-3: `vista-hueco-compra.ts` no compara roles con literales ni reutiliza el predicado de las llegadas (297)", () => {
@@ -330,6 +331,7 @@ describe("menú y acceso por rol", () => {
       ["/compras/flujo", "Flujo mensual"],
       ["/compras/necesidades", "Necesidades de compra"],
       ["/compras/registro", "Registro de compras"],
+      ["/compras/pagos", "Pagos comprometidos"],
       ["/compras/agrupadores", "Viajes y embarques"],
       ["/compras/fotos", "Fotos"],
       ["/compras/proveedores", "Proveedores"],
@@ -342,8 +344,8 @@ describe("menú y acceso por rol", () => {
 
   it("los tres roles ven la sección y pueden abrir sus rutas, también por URL directa", () => {
     for (const rol of ["admin", "planner", "comprador"] as const) {
-      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(7);
-      for (const ruta of ["/compras", "/compras/flujo", "/compras/necesidades", "/compras/registro", "/compras/registro/", "/compras/agrupadores", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
+      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(8);
+      for (const ruta of ["/compras", "/compras/flujo", "/compras/necesidades", "/compras/registro", "/compras/registro/", "/compras/pagos", "/compras/agrupadores", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
     }
   });
 

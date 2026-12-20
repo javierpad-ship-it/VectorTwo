@@ -12,6 +12,7 @@ import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
 import { AYUDA_SIN_APROBACION, rotuloCompra, textoDiasEnEtapa } from "./vista-etapas";
 import { estadoCorreoSa } from "./vista-correo-sa";
+import { AYUDA_CHIP_SIN_FORMA_PAGO, muestraChipSinFormaPago } from "./vista-pagos";
 import {
   COLUMNAS_OCULTAS_COMPRAS,
   ETIQUETA_CORTA_AVISO_LINEA,
@@ -68,6 +69,11 @@ function EstadoCompra({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
         {c.sin_aprobacion && (
           <span title={AYUDA_SIN_APROBACION}>
             <Badge tono="aviso">Sin aprobación</Badge>
+          </span>
+        )}
+        {muestraChipSinFormaPago(c) && (
+          <span title={AYUDA_CHIP_SIN_FORMA_PAGO} data-chip-sin-forma-pago>
+            <Badge tono="aviso">Sin forma de pago</Badge>
           </span>
         )}
       </p>

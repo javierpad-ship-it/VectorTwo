@@ -46,6 +46,7 @@ import {
 import { descripcionLinea, estadoEntrega, TEXTO_AVISO_LINEA, TEXTO_AVISO_RECEPCION, unidadesConfirmables } from "./vista-compras";
 import { razonNoQuitar } from "./vista-captura";
 import { AvisoContactoProveedor, irAlAvisoContacto } from "./aviso-contacto-proveedor";
+import { TarjetaFormaPago, type AccionesPagos } from "./tarjeta-forma-pago";
 import { avisoContactoDetalle, bloqueosContacto, ID_AVISO_CONTACTO } from "./vista-contacto-proveedor";
 
 /** 08k: `id` de «+ Agregar línea» y de «Emitir OC» del detalle (adónde vuelve el foco tras «Completar contacto»). */
@@ -107,8 +108,14 @@ export function DetalleCompra({
   aprobadores = null,
   kPrima = null,
   onCompletarContacto,
+  pagos,
 }: {
   compra: CompraApi;
+  /**
+   * 08p (§4.2): editar o completar la forma de pago, marcar y desmarcar una parte (los diálogos son del panel). Los botones salen además de
+   * `compra.puede` (`editar_pagos`, `marcar_pagado`, `desmarcar_pagado`): el comprador marca, pero no desmarca. Sin la prop, la tarjeta se lee.
+   */
+  pagos?: AccionesPagos;
   /**
    * 08k (§4.3): abre «Completar contacto» (la ficha del proveedor en un diálogo) desde el aviso de arriba. Sin él, el aviso sale sin botón.
    */
@@ -265,6 +272,8 @@ export function DetalleCompra({
           <p className="mt-3 rounded-md bg-marca-suave px-3 py-2 text-sm text-marca-oscura">Justificación del exceso al confirmar: {compra.justificacion_exceso}</p>
         )}
       </section>
+
+      <TarjetaFormaPago compra={compra} acciones={pagos} ocupado={ocupado} />
 
       {compra.linea_de_tiempo !== undefined && (
         <LineaDeTiempoCompra

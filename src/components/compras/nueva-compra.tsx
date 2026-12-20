@@ -16,7 +16,7 @@ import type { OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import { MAX_LINEAS_COMPRA } from "@/lib/compras/tipos";
 import type { RespuestaCrearCompraApi } from "@/lib/compras/tipos-api";
-import { crearCompra, useAccion } from "@/lib/compras/use-compras";
+import { crearCompra, useAccion, useFichaProveedorPagos, useIgvVigente } from "@/lib/compras/use-compras";
 import { useFilaFlujo } from "@/lib/flujo/use-flujo";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
 import { dinero, mesLargo, unidades } from "./formato";
@@ -30,6 +30,8 @@ import { usePlantillaCompras } from "./use-plantilla-compras";
 import { CamposCabecera, camposCabecera, type AltaViajeCaptura, type ProveedorCaptura } from "./formulario-cabecera";
 import { DialogoLinea, type ReferenciaLinea } from "./formulario-linea";
 import { RecuadroHueco } from "./recuadro-hueco";
+import { destinoErrorPagos, EditorPagos } from "./editor-pagos";
+import { borradorInicial, propuestaConIgv, validarPagos, valorDeLineasNuevas, valorDelBorrador, type BorradorPagos } from "./vista-pagos";
 import {
   cabeceraVacia,
   lineaDelError,
@@ -126,6 +128,12 @@ export function NuevaCompra({
   const [cabecera, setCabecera] = useState<BorradorCabecera>(() => cabeceraVacia(hoy, viajeInicial));
   const [lineas, setLineas] = useState<LineaLista[]>([]);
   /**
+   * 08p (§4.1): la forma de pago, obligatoria desde el borrador. La casilla «Pagos con IGV» se propone por la moneda de la cabecera mientras la
+   * persona no la toque (`conIgvElegido = null`); después vale lo que eligió.
+   */
+  const [pagos, setPagos] = useState<BorradorPagos>(() => borradorInicial("PEN"));
+  const [conIgvElegido, setConIgvElegido] = useState<boolean | null>(null);
+  /**
    * 08h (§2.9): «Llegada esperada (todas las líneas)»: solo prellena la entrega única de cada línea nueva; no se guarda aparte. `null` = la
    * persona no lo tocó: con un hueco (08i §8) vale el mes propuesto de la línea; si no, vacío.
    */
@@ -143,17 +151,33 @@ export function NuevaCompra({
   useRecomprobarContacto(sinContacto && contacto === null ? [sinContacto.id] : [], () => onProveedorActualizado?.());
 
   const vacia = cabeceraVacia(hoy, viajeInicial);
-  const hayCambios = lineas.length > 0 || (Object.keys(vacia) as (keyof BorradorCabecera)[]).some((k) => vacia[k] !== cabecera[k]);
-  const validacion = validarNuevaCompra(
+  const hayCambios = lineas.length > 0 || pagos.filas.length > 0 || (Object.keys(vacia) as (keyof BorradorCabecera)[]).some((k) => vacia[k] !== cabecera[k]);
+  // 08p: el valor para pagar sale de las líneas (unidades × costo) y del IGV vigente de M15; el país y las condiciones, de la ficha del proveedor.
+  const igv = useIgvVigente();
+  const fichaProveedor = useFichaProveedorPagos(cabecera.proveedorId === "" ? null : cabecera.proveedorId);
+  const pagosVigentes: BorradorPagos = { ...pagos, conIgv: conIgvElegido ?? propuestaConIgv(cabecera.moneda) };
+  const valorPagos = valorDeLineasNuevas(
+    lineas.map((l) => ({ unidades: l.cuerpo.unidades, costo: l.cuerpo.costo_unitario ?? null })),
+    igv.igvPct,
+  );
+  const formaPago = validarPagos(pagosVigentes, valorDelBorrador(pagosVigentes, valorPagos), hoy);
+  const validacionBase = validarNuevaCompra(
     cabecera,
     lineas.map((l) => l.cuerpo),
+    formaPago.cuerpo,
   );
+  // Sin forma de pago válida, el resumen dice el primer error del editor (no solo «Indica la forma de pago.»).
+  const validacion = formaPago.cuerpo === null ? { ...validacionBase, errores: { ...validacionBase.errores, pagos: formaPago.primerError ?? validacionBase.errores.pagos } } : validacionBase;
   const totales = totalesCaptura(lineas.map((l) => l.borrador));
   const idLineas = idCampo(base, "lineas");
   const idMensajeLineas = `${idLineas}-mensaje`;
   const errorLineas = intento ? validacion.errores.lineas : undefined;
   /** Los campos en el orden en que se ven; el destino de «Líneas» es el botón principal del vacío («+ Agregar línea» o «Completar la línea»). */
-  const campos: CampoFormulario[] = [...camposCabecera(base, { conOc: true }), { clave: "lineas", etiqueta: "Líneas", destino: idLineas }];
+  const campos: CampoFormulario[] = [
+    ...camposCabecera(base, { conOc: true }),
+    { clave: "lineas", etiqueta: "Líneas", destino: idLineas },
+    { clave: "pagos", etiqueta: "Forma de pago", destino: destinoErrorPagos(base, pagosVigentes, formaPago.errores) },
+  ];
 
   // ── 08i: contexto del hueco (la referencia se lee SIEMPRE del servidor; el contexto no viaja en el cuerpo) ──
   const ctx = hueco ? normalizarContexto(hueco.contexto, catalogo) : null;
@@ -389,6 +413,26 @@ export function NuevaCompra({
             </p>
           )}
         </div>
+      </Card>
+
+      {/* 08p (§4.1): la forma de pago, después de las líneas (el valor para pagar sale de ellas) y antes de guardar. */}
+      <Card titulo="Forma de pago" descripcion="Cómo y cuándo se le paga al proveedor: fechas y montos a mano, por lo que realmente se le gira.">
+        <EditorPagos
+          base={base}
+          borrador={pagosVigentes}
+          onCambiar={(b) => {
+            if (b.conIgv !== pagosVigentes.conIgv) setConIgvElegido(b.conIgv);
+            setPagos(b);
+          }}
+          moneda={cabecera.moneda}
+          valor={valorPagos}
+          hoy={hoy}
+          pais={fichaProveedor.pais}
+          condiciones={fichaProveedor.condiciones}
+          errores={intento ? formaPago.errores : null}
+          confirmar={confirmar}
+          deshabilitado={accion.ocupado}
+        />
       </Card>
 
       {/* UX 10 · A5 (decisión 498): un solo lugar de errores, justo encima de «Guardar compra», que se ve sin desplazar desde el botón. El

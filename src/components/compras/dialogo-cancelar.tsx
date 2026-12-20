@@ -10,6 +10,7 @@ import { cancelarSchema } from "@/lib/compras/esquemas";
 import type { CompraApi } from "@/lib/compras/tipos-api";
 import { cancelarCompra, useAccion } from "@/lib/compras/use-compras";
 import { textoConfirmarCancelar } from "./vista-compras";
+import { pagosMarcados, textoPagosAlCancelar } from "./vista-pagos";
 
 /**
  * Cancelar una compra (ficha 08 §0.11; solo admin y planner). Pide el motivo (1 a 200 caracteres) y una confirmación (`useConfirmar`) que dice qué va a pasar:
@@ -23,11 +24,14 @@ export function DialogoCancelar({ compra, onCancelada, onRecargar, onCerrar }: {
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
   const validacion = cancelarSchema.safeParse({ motivo, revision: compra.revision });
   const error = validacion.success ? null : (validacion.error.issues[0]?.message ?? "Revisa el motivo.");
+  // 08p (§4.2, M12): las partes marcadas como pagadas quedan en el historial; no bloquea.
+  const avisoPagos = textoPagosAlCancelar(pagosMarcados(compra.pagos));
 
   async function cancelar() {
     setIntento(true);
     if (!validacion.success) return;
-    if (!(await confirmar({ titulo: `Cancelar ${compra.numero}`, mensaje: textoConfirmarCancelar(compra), confirmar: "Cancelar compra", cancelar: "Volver" }))) return;
+    const sufijo = avisoPagos ? ` ${avisoPagos}` : "";
+    if (!(await confirmar({ titulo: `Cancelar ${compra.numero}`, mensaje: textoConfirmarCancelar(compra) + sufijo, confirmar: "Cancelar compra", cancelar: "Volver" }))) return;
     const r = await accion.ejecutar(() => cancelarCompra(compra.id, { motivo: validacion.data.motivo, revision: compra.revision }));
     if (r.ok) onCancelada(r.valor);
   }
@@ -51,6 +55,7 @@ export function DialogoCancelar({ compra, onCancelada, onRecargar, onCerrar }: {
       }
     >
       <div className="space-y-4">
+        {avisoPagos && <Alert tono="aviso">{avisoPagos}</Alert>}
         <Field label="Motivo de la cancelación" hint="Obligatorio; queda en el historial (hasta 200 caracteres)">
           <Input value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} aria-invalid={intento && error !== null} />
         </Field>

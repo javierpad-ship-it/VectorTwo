@@ -48,6 +48,8 @@ export type ParametrosCompras = {
   grupo: GrupoEtapa | null;
   /** 08h: `?sin_aprobacion=1`, solo las que llegaron a OC emitida sin JPA ni SA (carga inicial o anteriores a las etapas). */
   sinAprobacion: boolean;
+  /** 08p (§4.5): `?forma_pago=sin`, solo las no canceladas sin ninguna parte de pago. Viaja al servidor (`forma_pago=sin`). */
+  sinFormaPago: boolean;
   proveedor: string | null;
   origen: OrigenCompra | null;
   /** Mes de entrega (`aaaa-mm`): compras con alguna entrega entre `desde` y `hasta`, ambos incluidos. */
@@ -92,6 +94,7 @@ export const PARAMETROS_COMPRAS_VACIOS: ParametrosCompras = {
   etapas: [],
   grupo: null,
   sinAprobacion: false,
+  sinFormaPago: false,
   proveedor: null,
   origen: null,
   desde: null,
@@ -138,6 +141,7 @@ export function leerParametrosCompras(get: (clave: string) => string | null): Pa
     etapas: normalizarEtapas((get("etapa") ?? "").split(",")),
     grupo: leerGrupo(get("grupo")) ?? grupoDeEstadoViejo(get("estado")),
     sinAprobacion: get("sin_aprobacion") === "1",
+    sinFormaPago: get("forma_pago") === "sin",
     proveedor: uuidONulo("proveedor"),
     origen: (ORIGENES_COMPRA as readonly string[]).includes(origen ?? "") ? (origen as OrigenCompra) : null,
     // Un rango al revés (`desde` después de `hasta`) se ignora entero: la API lo rechazaría con 400.
@@ -172,6 +176,7 @@ export function consultaCompras(p: ParametrosCompras): string {
   if (p.etapas.length > 0) q.set("etapa", p.etapas.join(","));
   if (p.grupo) q.set("grupo", p.grupo);
   if (p.sinAprobacion) q.set("sin_aprobacion", "1");
+  if (p.sinFormaPago) q.set("forma_pago", "sin");
   if (p.proveedor) q.set("proveedor", p.proveedor);
   if (p.origen) q.set("origen", p.origen);
   if (p.desde) q.set("desde", p.desde);
@@ -210,6 +215,7 @@ export function filtrosCompras(p: ParametrosCompras): FiltrosCompras {
     embarque_id: p.embarque ?? undefined,
     por_confirmar: p.porConfirmar || undefined,
     proximo_hito: p.hitosVencidos ? "vencido" : undefined,
+    forma_pago: p.sinFormaPago ? "sin" : undefined,
   };
 }
 
@@ -233,6 +239,7 @@ export function aplicadosMasFiltros(p: ParametrosCompras): number {
     p.porConfirmar,
     p.hitosVencidos,
     p.sinAprobacion,
+    p.sinFormaPago,
     p.etapas.length > 0,
     p.desde !== null || p.hasta !== null,
     p.origen !== null,

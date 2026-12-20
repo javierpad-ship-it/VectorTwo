@@ -108,6 +108,9 @@ export const NAV_SECTIONS: NavSection[] = [
       // del Flujo. Los cuatro roles (decisión 512); «Guardar como predeterminados» se oculta al comprador y la API lo exige con requirePlanner.
       { href: "/compras/necesidades", label: "Necesidades de compra", ancho: "amplio" },
       { href: "/compras/registro", label: "Registro de compras", ancho: "amplio" },
+      // 08p: lo que falta pagar a los proveedores por moneda, tipo y mes (forma de pago de cada compra). Los cuatro roles ven y descargan el
+      // Excel, y marcan pagado en las compras con OC emitida; [Desmarcar] se oculta al comprador y la API lo exige con requirePlanner.
+      { href: "/compras/pagos", label: "Pagos comprometidos", ancho: "amplio" },
       // 08b: viajes, embarques y paquetes de las compras. Los tres roles leen y escriben (decisión 92); cerrar, reabrir y cancelar se ocultan por rol.
       { href: "/compras/agrupadores", label: "Viajes y embarques", ancho: "amplio" },
       // 08c: fotos de las líneas, pensada para el celular. Los tres roles ven y escriben (fotos, descripción y modelo); limpiar huérfanas es del

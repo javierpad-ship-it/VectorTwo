@@ -39,7 +39,7 @@ const ROLES: Rol[] = ["admin", "planner", "comprador", "gerente_compras"];
 /** Lo que se pinta por rol (§5.2): bloque → grupos [subtítulo, etiquetas]. */
 type Pintado = [BloqueMenu, [string | null, string[]][]][];
 const INICIO: [string | null, string[]][] = [[null, ["Inicio"]]];
-const COMPRAS: [string | null, string[]][] = [[null, ["Huecos", "Flujo mensual", "Necesidades de compra", "Registro de compras", "Viajes y embarques", "Fotos", "Proveedores"]]];
+const COMPRAS: [string | null, string[]][] = [[null, ["Huecos", "Flujo mensual", "Necesidades de compra", "Registro de compras", "Pagos comprometidos", "Viajes y embarques", "Fotos", "Proveedores"]]];
 const PLANIFICACION: [string | null, string[]][] = [
   ["Decidir", ["Mesa de decisión anual", "Seguimiento mensual", "Aprobación de dirección"]],
   ["Proyección", ["Proyección de unidades", "Crecimiento por género y mundo", "Marcas al barrer por línea"]],
@@ -77,8 +77,8 @@ const MENU_ESPERADO: Record<Rol, Pintado> = {
     ["maestros", [[null, CONSULTA]]],
   ],
 };
-const TOTAL_ESPERADO: Record<Rol, number> = { admin: 27, planner: 24, gerente_compras: 26, comprador: 11 };
-const VISIBLES_PRIMERA_VEZ: Record<Rol, number> = { admin: 16, planner: 9, gerente_compras: 8, comprador: 8 };
+const TOTAL_ESPERADO: Record<Rol, number> = { admin: 28, planner: 25, gerente_compras: 27, comprador: 12 };
+const VISIBLES_PRIMERA_VEZ: Record<Rol, number> = { admin: 17, planner: 9, gerente_compras: 9, comprador: 9 };
 
 const pintado = (rol: Rol): Pintado => menuDe(rol).map((b) => [b.id, b.grupos.map((g) => [g.subtitulo, g.links.map((l) => l.label)] as [string | null, string[]])]);
 
@@ -112,7 +112,7 @@ describe("R-10: menuDe por rol (§5.2)", () => {
     expect(maestros?.grupos[0].subtitulo).toBeNull();
   });
 
-  it("entradas visibles la primera vez, sin contar títulos: admin 16, planner 9, gerente 8, comprador 8", () => {
+  it("entradas visibles la primera vez, sin contar títulos: admin 17, planner 9, gerente 9, comprador 9", () => {
     for (const rol of ROLES) {
       const abiertos = estadoMenu(rol, {}, null);
       const visibles = menuDe(rol).reduce((n, b) => n + (b.id === "general" || abiertos[b.id as Exclude<BloqueMenu, "general">] ? b.total : 0), 0);

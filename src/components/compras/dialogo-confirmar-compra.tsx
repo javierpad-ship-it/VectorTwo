@@ -15,6 +15,7 @@ import { useRecomprobarContacto } from "./use-recomprobar-contacto";
 import { proveedorDelRechazo, textoAvisoEmitir } from "./vista-contacto-proveedor";
 import { estadoConfirmar, textoAvisoCaptura, textoEntraAlFlujo, textoExcesoFila, textoRepartoActualizado, textoSinReparto } from "./vista-captura";
 import { errorOcEmitir, ocParaEmitir } from "./vista-oc";
+import { resumenFormaPagoEmitir } from "./vista-pagos";
 
 /**
  * «Emitir OC» (ficha 08h §4.2, decisión 287: es el «Confirmar compra» de 08g, con la misma ruta; admin, planner y gerente de compras, sobre
@@ -37,8 +38,11 @@ export function DialogoConfirmarCompra({
   onConfirmada,
   onRecargar,
   onCerrar,
+  onCompletarFormaPago,
 }: {
   compra: CompraApi;
+  /** 08p (§4.2): «Completar forma de pago» cuando la compra no tiene partes (`409 sin_forma_de_pago`): cierra este diálogo y abre el editor. */
+  onCompletarFormaPago?: () => void;
   onConfirmada: (compra: CompraApi) => void | Promise<void>;
   onRecargar: () => void | Promise<void>;
   onCerrar: () => void;
@@ -56,7 +60,9 @@ export function DialogoConfirmarCompra({
   const errorOc = errorOcEmitir(oc);
   const sinAprobacion = vista?.sin_aprobacion === true;
   const sinContacto = vista?.proveedor_sin_contacto ?? null;
-  const habilitado = estado.habilitado && errorOc === null && !sinAprobacion && sinContacto === null;
+  // 08p (§4.2): sin forma de pago no se emite (lo dice la vista previa o el `409 sin_forma_de_pago` de una carrera); el cuadre NO frena.
+  const sinFormaPago = vista?.sin_forma_de_pago === true || accion.error?.codigo === "sin_forma_de_pago";
+  const habilitado = estado.habilitado && errorOc === null && !sinAprobacion && sinContacto === null && !sinFormaPago;
   const rechazoContacto = accion.error ? proveedorDelRechazo(accion.error.codigo, accion.error.detalle) : null;
 
   /** Tras completar el contacto (aquí o desde otro dispositivo): una sola lectura de la vista previa; lo escrito sigue. */
@@ -100,7 +106,7 @@ export function DialogoConfirmarCompra({
             idAviso={idAviso}
             sinContacto={sinContacto}
             ocupado={accion.ocupado}
-            deshabilitado={!estado.habilitado || sinAprobacion}
+            deshabilitado={!estado.habilitado || sinAprobacion || sinFormaPago}
             onEmitir={() => void confirmar()}
           />
         </>
@@ -116,6 +122,7 @@ export function DialogoConfirmarCompra({
         />
       )}
       <CuerpoConfirmar compra={compra} vista={vista} cargando={previa.cargando}>
+        {sinFormaPago && <AvisoSinFormaPago onCompletar={onCompletarFormaPago} />}
         {sinAprobacion && <Alert>La compra todavía no tiene la aprobación de SA: la OC se emite solo desde «Aprobación SA». Recarga para ver su etapa.</Alert>}
         <Field
           label="Número de OC*"
@@ -130,7 +137,7 @@ export function DialogoConfirmarCompra({
             Reintentar
           </Button>
         )}
-        {accion.error && !rechazoContacto && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} onRecargar={recargar} />}
+        {accion.error && !rechazoContacto && accion.error.codigo !== "sin_forma_de_pago" && <AlertaErrorCompra error={accion.error} onCerrar={accion.limpiar} onRecargar={recargar} />}
         {vista && estado.pideJustificacion && (
           <Field label="Justificación*" hint={`Por qué se compra igual sobre el tope (1 a ${MAX_JUSTIFICACION_EXCESO} caracteres). Queda registrada en la compra.`} error={estado.error ?? undefined}>
             <Textarea rows={3} value={justificacion} maxLength={MAX_JUSTIFICACION_EXCESO} onChange={(e) => setJustificacion(e.target.value)} />
@@ -201,8 +208,54 @@ export function vistaConRechazo(v: VistaPreviaConfirmarApi | null, codigo: strin
   return v;
 }
 
+/**
+ * 08p (§4.2): la compra no tiene forma de pago: no se emite la OC. Con `onCompletar`, el botón «Completar forma de pago» (cierra el diálogo y
+ * abre el editor); sin él, solo el texto.
+ */
+export function AvisoSinFormaPago({ onCompletar, accion = "emitir la OC" }: { onCompletar?: () => void; accion?: string }) {
+  return (
+    <Alert>
+      La compra no tiene forma de pago: complétala antes de {accion}.
+      {onCompletar && (
+        <span className="mt-2 flex">
+          <Button tamano="sm" variante="secundario" onClick={onCompletar}>
+            Completar forma de pago
+          </Button>
+        </span>
+      )}
+    </Alert>
+  );
+}
+
+/** 08p (§4.2, decisión 582): la forma de pago que se aprueba con la OC: modalidad, partes y el aviso del cuadre (en ámbar, no frena). */
+export function ResumenPagosEmitir({ vista, moneda }: { vista: VistaPreviaConfirmarApi; moneda: CompraApi["moneda"] }) {
+  if (!vista.forma_pago || vista.sin_forma_de_pago) return null;
+  const r = resumenFormaPagoEmitir(vista.forma_pago, vista.pagos ?? [], moneda);
+  return (
+    <div data-resumen-pagos="" className="space-y-1 rounded-md border border-borde px-3 py-2 text-sm">
+      <p className="font-medium text-tinta">Forma de pago: {r.titulo}</p>
+      <ul className="num list-disc space-y-0.5 pl-5 text-xs text-tinta-suave">
+        {r.partes.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+      {r.aviso && <Alert tono="aviso">{r.aviso} Se puede emitir igual.</Alert>}
+    </div>
+  );
+}
+
 /** El contenido de la vista previa (sin estado: lo prueba el render). `children` va entre los avisos y el pie. */
-export function CuerpoConfirmar({ compra, vista, cargando, children }: { compra: Pick<CompraApi, "numero" | "lineas">; vista: VistaPreviaConfirmarApi | null; cargando: boolean; children?: ReactNode }) {
+export function CuerpoConfirmar({
+  compra,
+  vista,
+  cargando,
+  children,
+}: {
+  compra: Pick<CompraApi, "numero" | "lineas"> & Partial<Pick<CompraApi, "moneda">>;
+  vista: VistaPreviaConfirmarApi | null;
+  cargando: boolean;
+  children?: ReactNode;
+}) {
   const avisos = (vista?.avisos ?? []).filter((a) => a.aviso !== "exceso_no_evaluado");
   return (
     <div className="space-y-3">
@@ -210,6 +263,7 @@ export function CuerpoConfirmar({ compra, vista, cargando, children }: { compra:
       {vista && (
         <>
           <p className="text-sm text-tinta">{textoEntraAlFlujo(compra.numero, vista)}</p>
+          <ResumenPagosEmitir vista={vista} moneda={compra.moneda ?? "PEN"} />
           {vista.sin_reparto.map((s) => (
             <Alert key={s.linea_id}>{textoSinReparto(compra, s)}</Alert>
           ))}

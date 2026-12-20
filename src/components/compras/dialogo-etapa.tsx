@@ -25,8 +25,11 @@ export function DialogoEtapa({
   onHecho,
   onRecargar,
   onCerrar,
+  onCompletarFormaPago,
 }: {
   compra: CompraApi;
+  /** 08p (§4.2): proponer responde `409 sin_forma_de_pago`: «Completar forma de pago» cierra el diálogo y abre el editor. */
+  onCompletarFormaPago?: () => void;
   accion: AccionEtapa;
   sustitucion?: boolean;
   /** La compra releída; al aprobar como JPA trae además `envio_correo_sa` (08h §12.4.1) para el aviso del panel. */
@@ -87,7 +90,20 @@ export function DialogoEtapa({
             <Textarea rows={3} value={motivo} maxLength={MAX_MOTIVO_EVENTO} onChange={(e) => setMotivo(e.target.value)} aria-invalid={intento && error !== null} aria-required />
           </Field>
         )}
-        {peticion.error && <AlertaErrorCompra error={peticion.error} onCerrar={peticion.limpiar} onRecargar={recargar} />}
+        {peticion.error && peticion.error.codigo === "sin_forma_de_pago" ? (
+          <Alert>
+            {peticion.error.mensaje}
+            {onCompletarFormaPago && (
+              <span className="mt-2 flex">
+                <Button tamano="sm" variante="secundario" onClick={onCompletarFormaPago}>
+                  Completar forma de pago
+                </Button>
+              </span>
+            )}
+          </Alert>
+        ) : (
+          peticion.error && <AlertaErrorCompra error={peticion.error} onCerrar={peticion.limpiar} onRecargar={recargar} />
+        )}
       </div>
       {dialogoConfirmar}
     </Modal>

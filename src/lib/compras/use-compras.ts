@@ -15,6 +15,13 @@ import type {
   CompraApi,
   CorreoSaApi,
   DeclararEnvioSaCuerpo,
+  DesmarcarPagoCuerpo,
+  GuardarPagosCuerpo,
+  HojaPagosApi,
+  MarcarPagoCuerpo,
+  RespuestaDesmarcarPagoApi,
+  RespuestaGuardarPagosApi,
+  RespuestaMarcarPagoApi,
   EditarOcCuerpo,
   EnviarCorreoSaCuerpo,
   ExternoSaCuerpo,
@@ -61,6 +68,8 @@ export type FiltrosCompras = {
   por_confirmar?: boolean;
   /** Ficha 08b-1b: solo compras con algún hito vencido (la API solo admite «vencido»). */
   proximo_hito?: "vencido";
+  /** 08p (§4.5): solo las no canceladas sin ninguna parte de pago (la API solo admite «sin»). */
+  forma_pago?: "sin";
   /** Ficha 08b: un viaje concreto o `sin_viaje`. Nunca «todos» (eso es no mandarlo) y nunca se lee de la cookie: llega explícito (R22). */
   viaje_id?: string;
   /** Ficha 08b: compras con alguna entrega asignada a ese embarque. */
@@ -266,3 +275,33 @@ export const agregarExternoSa = (cuerpo: ExternoSaCuerpo) => api.post<Aprobadore
 
 /** Baja de un SA externo (`DELETE /api/compras/aprobadores/externos/[aprobadorId]`, solo admin). */
 export const quitarExternoSa = (aprobadorId: string) => api.delete<AprobadoresApi>(`${URL_APROBADORES}/externos/${encodeURIComponent(aprobadorId)}`);
+
+// ─── 08p · forma de pago y hoja «Pagos comprometidos» ───
+
+/** `PUT /api/compras/[id]/pagos` (`requireUser`; el permiso fino lo deciden `puedeEditarPagos` y la base). La lista COMPLETA de partes. */
+export const guardarPagos = (compraId: string, cuerpo: GuardarPagosCuerpo) => api.put<RespuestaGuardarPagosApi>(`${urlCompra(compraId)}/pagos`, cuerpo);
+
+/** `POST …/pagos/[pagoId]/pagado` (los cuatro roles, compra con OC emitida). `esperado` = fecha y monto de la parte tal como se vieron. */
+export const marcarPago = (compraId: string, pagoId: string, cuerpo: MarcarPagoCuerpo) => api.post<RespuestaMarcarPagoApi>(`${urlCompra(compraId)}/pagos/${pagoId}/pagado`, cuerpo);
+
+/** `POST …/pagos/[pagoId]/desmarcar` (`requirePlanner`: admin, planner y gerente de compras), con motivo. */
+export const desmarcarPago = (compraId: string, pagoId: string, cuerpo: DesmarcarPagoCuerpo) => api.post<RespuestaDesmarcarPagoApi>(`${urlCompra(compraId)}/pagos/${pagoId}/desmarcar`, cuerpo);
+
+export const URL_HOJA_PAGOS = "/api/compras/pagos";
+
+/** La hoja «Pagos comprometidos» (`GET /api/compras/pagos`, los cuatro roles). Los filtros se aplican en el navegador. */
+export function useHojaPagos() {
+  return useLectura<HojaPagosApi>(URL_HOJA_PAGOS);
+}
+
+/** El IGV vigente de Parámetros teóricos (M15) para el «Valor para pagar» de una compra nueva (`GET /api/precios-objetivo/parametros`, `requireUser`). */
+export function useIgvVigente(activo = true) {
+  const lectura = useLectura<{ vigente: { igv_pct: number } | null }>(activo ? "/api/precios-objetivo/parametros" : null);
+  return { igvPct: lectura.datos?.vigente?.igv_pct ?? null, cargando: lectura.cargando, error: lectura.error };
+}
+
+/** La ficha de un proveedor (país y condiciones de pago para el editor de la forma de pago); sin id no lee nada. */
+export function useFichaProveedorPagos(proveedorId: string | null) {
+  const lectura = useLectura<{ pais: string | null; condiciones_pago: string | null }>(proveedorId ? `${URL_PROVEEDORES}/${proveedorId}` : null);
+  return { pais: lectura.datos?.pais ?? null, condiciones: lectura.datos?.condiciones_pago ?? null };
+}

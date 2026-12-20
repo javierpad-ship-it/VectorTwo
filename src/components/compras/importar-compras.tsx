@@ -53,6 +53,7 @@ import {
 import { useRecomprobarContacto } from "./use-recomprobar-contacto";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
+import { SinFormaPagoImportacion } from "./sin-forma-pago-importacion";
 import { CAMPOS_COMPRAS, plantillaCompras } from "./plantilla-compras";
 import { useImportarCompras } from "./use-importar-compras";
 import { usePlantillaCompras } from "./use-plantilla-compras";
@@ -435,6 +436,7 @@ export function ImportarCompras({
                   ))}
                 </Alert>
               )}
+              <SinFormaPagoImportacion compras={final.sin_forma_de_pago} />
               <ReporteImportacionCompras titulo="4. Resultado" reporte={final} nombreArchivo={archivo.nombre} />
             </>
           )}
