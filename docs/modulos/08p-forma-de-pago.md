@@ -15,7 +15,7 @@
 > - **Numeración (la da el coordinador):**
 >   - ficha `08p`;
 >   - E1: migración **`0065`**, marcador **`08P1`**, versión **`0.40.0 · Pagos`** (versión menor: tabla nueva, rutas nuevas y una pantalla nueva);
->   - E2: migración **siguiente libre al cerrar** (decisión 48; hoy sería la `0066`), marcador **`08P2`**, versión **`0.40.1 · Pagos`**;
+>   - E2: migración **siguiente libre al cerrar** (decisión 48; hoy sería la `0067`, porque la `0066` la tomó la E1), marcador **`08P2`**, versión **`0.40.1 · Pagos`**;
 >   - sin «M8» en los nombres de versión, porque `tests/ux10.textos.test.ts` lo prohíbe en `src/`;
 >   - **decisiones 570 a 584** (la 08o usó de la 560 a la 566);
 >   - **hito BK** del checklist (E1) y **BK, segunda parte** (E2);
