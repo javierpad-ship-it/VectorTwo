@@ -1,51 +1,101 @@
 # 08p · Forma de pago de las compras y hoja de pagos comprometidos
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-18, sin construir y pendiente de la revisión independiente del `arquitecto-revisor` (opus).** Se construye **encima de la `0.39.1 · Sin OC`** (08o, `c505c2c`), en la rama `pagos-08p`.
+> **Estado: especificación del `arquitecto` (opus), 2026-12-18, ajustada el 2026-12-20 con la revisión independiente del `arquitecto-revisor` (opus), la T0 medida y las respuestas de Javier del 2026-12-20 (§13). Sin construir.** Se construye **encima de la `0.39.2 · Sin OC`** (`f610dab`), en la rama `pagos-08p`, y **se publica en dos entregas**: E1 · `0.40.0 · Pagos` y E2 · `0.40.1 · Pagos` (§1.1).
 >
 > - **Pedido de Javier (2026-12-18, textual):** «Al momento de registrar una compra, hay que poner si es que se paga a crédito, contado, si se paga a crédito, en cuántas cuotas, y si es así, cuáles serían las fechas probables de pago.» Y después: «y me haces una hojita donde pongamos el flujo de los pagos comprometidos».
-> - **Sus respuestas del mismo día (mandan sobre lo que propone esta ficha):**
->   1. **Fechas a mano.** El comprador escribe cada fecha probable y ninguna se calcula desde un hito. Si el embarque se mueve, las fechas no se mueven solas.
->   2. **Montos a mano**, parte por parte.
->   3. **Modalidades:** «hay adelanto, contado, adelanto + credito en 1 o varias partes, credito en 1 o varias parte».
->   4. **Obligatoria desde el borrador**, «para contarlo en el flujo de caja».
->   5. **La hoja de pagos comprometidos entra en esta ficha**: el flujo de caja no se deja para otro módulo.
+> - **Sus respuestas mandan sobre lo que propone esta ficha.** Las del 2026-12-18 están en §12 y las del 2026-12-20 en §13; las dos ya están incorporadas en el cuerpo. En resumen:
+>   1. **Fechas y montos a mano**, parte por parte. Nada se calcula desde un hito y nada se mueve solo.
+>   2. **Cinco modalidades:** adelanto, contado, crédito, adelanto + contado y adelanto + crédito, cada tipo en una o varias partes.
+>   3. **Obligatoria desde el borrador** en el formulario, «para contarlo en el flujo de caja». El importador importa igual la compra que no la trae y la deja «Sin forma de pago».
+>   4. **Los montos son lo que se le gira al proveedor**: en las compras locales, con IGV. Cada compra lleva la casilla «Pagos con IGV». **El cuadre solo avisa y nunca bloquea.** El único bloqueo es `sin_forma_de_pago`, al proponer y al emitir la OC.
+>   5. **«Pagado»:** lo marca cualquiera de los cuatro roles en cualquier compra con OC emitida; lo desmarcan solo admin, planner y gerente de compras, con motivo, y la base lo comprueba.
+>   6. **La hoja de pagos comprometidos entra en esta ficha** y la ven los cuatro roles, con su Excel.
 > - **Numeración (la da el coordinador):**
 >   - ficha `08p`;
->   - migración **`0065`**, marcador **`08P1`**;
->   - versión **`0.40.0 · Pagos`** (versión menor: tabla nueva, rutas nuevas y una pantalla nueva; sin «M8» en el nombre, porque `tests/ux10.textos.test.ts` lo prohíbe en `src/`);
->   - **decisiones 570 a 584** (la 08o usa de la 560 a la 566);
->   - **hito BK** del checklist;
+>   - E1: migración **`0065`**, marcador **`08P1`**, versión **`0.40.0 · Pagos`** (versión menor: tabla nueva, rutas nuevas y una pantalla nueva);
+>   - E2: migración **siguiente libre al cerrar** (decisión 48; hoy sería la `0066`), marcador **`08P2`**, versión **`0.40.1 · Pagos`**;
+>   - sin «M8» en los nombres de versión, porque `tests/ux10.textos.test.ts` lo prohíbe en `src/`;
+>   - **decisiones 570 a 584** (la 08o usó de la 560 a la 566);
+>   - **hito BK** del checklist (E1) y **BK, segunda parte** (E2);
 >   - commits `M8:`.
-> - **Base real.** El arquitecto **no pudo leer `vector-two` en esta sesión** (no había credenciales a mano). Las cifras que hacen falta para dimensionar las mide `datos` en la T0, en solo lectura (§9). Nunca contra `lukers-compras`.
-> - **Sin datos reales.** Proveedores «Proveedor Norte» (importación, USD) y «Taller Sur» (local, PEN). Compras `C-000201` (en negociación), `C-000202` (OC 4601, confirmada), `C-000203` (heredada, confirmada, sin forma de pago) y `C-000204` (en aprobación JPA). Usuarios: admin A, planner P, gerente de compras G, comprador C1 (dueño de `C-000201`) y comprador C2. Cifras inventadas.
+> - **Sin datos reales.** Proveedores «Proveedor Norte» (importación, USD, sin IGV) y «Taller Sur» (local, PEN, con IGV). Compras `C-000201` (en negociación), `C-000202` (OC 4601, confirmada), `C-000203` (confirmada, sin forma de pago, sin número de OC), `C-000204` (en aprobación JPA, sin forma de pago) y `C-000205` (importada en negociación, sin forma de pago). Usuarios: admin A, planner P, gerente de compras G, comprador C1 (creó `C-000201`) y comprador C2. Cifras inventadas.
 > - **Vector-One** no registraba forma de pago ni flujo de caja: no aporta modelo.
 
-## 0. Punto de partida (verificado en el árbol de `pagos-08p`, `c505c2c`)
+## 0. Punto de partida
+
+### 0.1 Código (verificado en el árbol de `pagos-08p` sobre `f610dab`)
 
 | Pieza | Estado real |
 |---|---|
-| Moneda | `compras.moneda text not null default 'PEN'`, catálogo en zod `MONEDAS = ["PEN", "USD"]` (`src/lib/compras/tipos.ts:59`), sin `check` (criterio I9). **Una sola moneda por compra**; las líneas no tienen moneda propia |
-| Costo | `compra_lineas.costo_unitario numeric(12,4)`, **nulo permitido** (`esquemas.ts:207`: opcional). No hay precio de venta en la compra |
-| Total de la compra | No se guarda. `servicio.ts:724-757` lo calcula al leer: `totales.costo = Σ costo_unitario × unidades` **solo de las líneas con costo** (nulo si ninguna tiene). Usa `unidades` originales, también con saldo cerrado |
-| Quién ve costos de compras | **Los cuatro roles.** `GET /api/compras` y `GET /api/compras/[id]` van con `requireUser` y entregan `costo_unitario` y `totales.costo`; el detalle muestra «Costo» y «Costo unitario». La restricción de la decisión de M5 (2026-10-11) es sobre venta y costo vendido de `/api/ventas`, no sobre compras |
-| Proveedor | `proveedores.condiciones_pago text` (≤ 200, libre, 08c) y `moneda`. No se interpreta: es una nota |
+| Moneda | `compras.moneda text not null default 'PEN'`, catálogo en zod `MONEDAS = ["PEN", "USD"]` (`src/lib/compras/tipos.ts`), sin `check` (criterio I9). **Una sola moneda por compra**; las líneas no tienen moneda propia |
+| Costo | `compra_lineas.costo_unitario numeric(12,4)`, **nulo permitido**. Es el costo **sin IGV**. No hay precio de venta en la compra |
+| Total de la compra | No se guarda. `servicio.ts` lo calcula al leer: `totales.costo = Σ costo_unitario × unidades` **solo de las líneas con costo** (nulo si ninguna tiene). Usa las `unidades` originales, también con saldo cerrado. El detalle lo rotula «Costo» |
+| IGV | `parametros_teoricos.igv_pct` (M15, versionado y de solo inserción), leído con `leerParametrosVigente` (`src/lib/precios-objetivo/consultas.ts`). Hoy no lo usa Compras |
+| Quién ve costos de compras | **Los cuatro roles.** `GET /api/compras` y `GET /api/compras/[id]` van con `requireUser` y entregan `costo_unitario` y `totales.costo`. La restricción de la decisión de M5 (2026-10-11) es sobre venta y costo vendido de `/api/ventas`, no sobre compras |
+| Proveedor | `proveedores.condiciones_pago text` (≤ 200, libre, 08c), `moneda` y `pais` (texto libre validado contra `PAISES`). No se interpretan |
 | Crear compra | `POST /api/compras` (`requireUser`) → `crear_compra(p_compra jsonb, p_actor jsonb)` (`0054`). Nace en borrador, etapa negociación, con **al menos una línea** (`crearCompraSchema`) |
-| Editar | Cabecera por `PATCH /api/compras/[id]` (`editar_compra`), líneas por `…/lineas` (`guardar_linea`, `quitar_linea`). Cada una sube `compras.revision`. `puedeEditarCompra`: nadie edita una cancelada; admin, planner y gerente cualquier otra (con motivo si no es borrador); el comprador, **solo sus borradores**. En propuesta y aprobaciones el contenido está **congelado** (`ETAPAS_EN_APROBACION`, R-5 de 08h) |
-| Borrador sin líneas | Posible: `quitar_linea` solo rechaza la última línea de una compra **no** borrador (`captura.ts:635`, `ultima_linea`). `proponer` responde `sin_lineas` |
-| Emitir la OC | `POST /api/compras/[id]/confirmar` (`requirePlanner`) → `confirmar_compra`; solo en Aprobación SA (08h) |
-| Proponer | `POST /api/compras/[id]/etapa` → `puedeCambiarEtapa` (`etapas.ts:240`): `sin_lineas` y `llegada_vencida` se comprueban en TS antes del RPC |
-| Importador | Una fila de `COMPRAS` = una línea; la compra son las filas con el mismo `(PROVEEDOR, REFERENCIA)`. Una llamada a `importar_compra(p_compra, p_actor)` por compra, que devuelve `compra_id` y `creada`. Solo agrega líneas a una compra existente **en negociación**. El esquema ya admite una **segunda hoja** (`mezcla`, `importarComprasSchema`), aunque la pantalla todavía no la lee |
+| Editar | Cabecera por `PATCH /api/compras/[id]` (`editar_compra`), líneas por `…/lineas`. Cada una sube `compras.revision` y `updated_by_*`. `puedeEditarCompra`: nadie edita una cancelada; admin, planner y gerente cualquier otra (con motivo si no es borrador); el comprador, **solo sus borradores**. En propuesta y aprobaciones el contenido está **congelado** (`ETAPAS_EN_APROBACION`, R-5 de 08h) |
+| Borrador sin líneas | Posible: `quitar_linea` solo rechaza la última línea de una compra **no** borrador. `proponer` responde `sin_lineas` |
+| Emitir la OC | `POST /api/compras/[id]/confirmar` (`requirePlanner`), con `?previsualizar=1` para el diálogo → `confirmar_compra`; solo en Aprobación SA (08h) |
+| Proponer | `POST /api/compras/[id]/etapa` → `puedeCambiarEtapa` (`etapas.ts`): `sin_lineas` y `llegada_vencida` se comprueban en TS antes del RPC |
+| «Con OC emitida» | `etapa = 'oc_emitida'`: estados `confirmada` y `recibida`, y `cancelada` después de la OC (`confirmada_at` no nulo o carga inicial, derivación de la `0054`). Las 66 confirmadas de hoy vienen de la carga inicial |
+| Importador | Una fila de `COMPRAS` = una línea; la compra son las filas con el mismo `(PROVEEDOR, REFERENCIA)`. Una llamada a `importar_compra(p_compra, p_actor)` por compra, que devuelve `compra_id` y `creada`. `importar_compra` vuelve a derivar del perfil si el actor es comprador (`0034`). Solo agrega líneas a una compra existente **en negociación** |
 | Partir o mover (08m) | **No parte compras**: mueve asignaciones de entregas entre embarques y paquetes y, a lo sumo, cambia el mes de las entregas. La compra, sus líneas y su total no cambian |
-| Historial | `compra_eventos` (inmutable por trigger, también para `service_role`), con `accion` (catálogo en zod, sin `check`), `antes`, `despues`, `motivo` y `resumen` |
-| Tipo de cambio | `parametros_teoricos.tipo_cambio_usd` (M15, decisión 267: **única fuente** del TC en Vector2), leído con `leerParametrosVigente` (`src/lib/precios-objetivo/consultas.ts`) |
-| Exportar a Excel | Abierto a los cuatro roles en todas las pantallas, salvo el directorio de Proveedores (decisión 510: solo admin, por los contactos) |
+| Historial | `compra_eventos` (inmutable por trigger), con `accion` (catálogo en zod, sin `check`), `antes`, `despues`, `motivo` y `resumen` |
+| Huellas | La del Flujo (`flujo_huella_base()`) lee de las compras el conteo y el último `created_at` de `compra_eventos`, la suma de `revision` y el último `updated_at`. La de validación de embarques (08f/08o, `tarjetas.ts`) lee la `revision` de las compras firmes, no `updated_at` |
+| Tipo de cambio | `parametros_teoricos.tipo_cambio_usd` (decisión 267: **única fuente** del TC en Vector2) |
+| Exportar a Excel | Abierto a los cuatro roles en todas las pantallas, salvo el directorio de Proveedores (decisión 510) |
+| Kit | `Modal` (`src/components/ui/modal.tsx`), `DataTable` con `encabezadoFijo` y `pie`, `opciones-grandes.tsx`, `barra-filtros`, `IntroPantalla`, `celdaSegura` |
 | Flujo de caja | **No existe.** El Flujo mensual es de unidades |
 
-**Conclusión:** hace falta una tabla de partes de pago por compra, su captura en las tres vías de alta (formulario, importador normal y carga inicial), su edición y auditoría, y una pantalla nueva de lectura. Nada de esto toca el Flujo de unidades, los embarques ni las huellas de validación.
+### 0.2 Datos reales (T0, medida por `datos` en `vector-two`, solo lectura, 2026-12-20)
+
+**Compras: 76.** Ninguna cancelada ni recibida.
+
+| Estado · etapa · moneda | Compras | Valor (costo sin IGV) | Líneas |
+|---|---|---|---|
+| confirmada · OC emitida · PEN (todas de carga inicial) | 66 | S/ 5.89 M | 1 105 |
+| borrador · negociación · PEN | 5 | S/ 1.82 M | 647 |
+| borrador · negociación · USD | 1 | US$ 4 168 | — |
+| borrador · aprobación JPA · PEN | 4 | S/ 104 366 | — |
+
+- Propuesta y Aprobación SA: 0 compras. Ninguna compra fue creada por un comprador (`perfil_id`).
+- Líneas: 1 772, todas activas y específicas; 0 sin costo; 0 compras sin líneas; 0 compras intercompany.
+- **44 de las 66 confirmadas no tienen número de OC** (en pantalla, «OC —»).
+- Las 76 compras tienen referencia y no hay pares (proveedor, referencia) repetidos.
+- **Proveedores: 55.** Ninguno tiene `condiciones_pago` ni moneda; 30 no tienen país.
+- **24 proveedores de EE. UU. tienen 37 compras, todas en PEN.** A esos proveedores se les paga en dólares (§13.3): ver riesgo 10.
+- `crear_compra` e `importar_compra` son `security invoker`, con `search_path = ''`, y solo las ejecuta `service_role`. `compra_lineas.costo_unitario` es `numeric(12,4)` nulo; `compras.moneda` es `text not null default 'PEN'`.
+- M15 `parametros_teoricos` v1: `tipo_cambio_usd` 3.5 e `igv_pct` 18.
+- Libres: migración `0065` (la última es la `0064`, registrada en `migraciones_aplicadas`), hito BK, decisiones desde la 567 (la última es la 566).
+- **Tamaño de la hoja:** unas 230 partes con una compra media de 3, muy por debajo de 2 MB.
+
+**Lo que significa para la 08p:**
+- Al publicar la E1, **las 76 compras quedan «Sin forma de pago»**: 66 con OC emitida (solo salen en el aviso de la hoja; no se bloquea nada) y 10 borradores (6 en negociación y 4 en aprobación JPA) que habrá que completar antes de proponer o emitir la OC.
+- Con 0 líneas sin costo, el cuadre se podrá comprobar en todas las compras de hoy.
+- El volumen no exige paginar la hoja (M10).
+
+**Conclusión:** hace falta una tabla de partes de pago por compra, una casilla «Pagos con IGV» por compra, su captura al crear y al editar, su auditoría, marcar y desmarcar pagado y una pantalla nueva de lectura. Nada de esto toca el Flujo de unidades, los embarques ni la validación de embarques.
 
 ## 1. Objetivo
 
-Que cada compra diga, desde que se guarda como borrador, **cómo y cuándo se le paga al proveedor**: una o varias partes, cada una con su tipo (adelanto, contado o crédito), su fecha probable y su monto, escritos a mano. Con eso, la hoja nueva **«Pagos comprometidos»** muestra mes a mes cuánto hay que pagar, a quién, cuánto ya venció sin marcarse como pagado y cuánto es firme (OC emitida) o todavía sin OC emitida, con el mismo criterio de la 08o.
+Que cada compra diga, desde que se guarda como borrador, **cómo y cuándo se le paga al proveedor**: una o varias partes, cada una con su tipo (adelanto, contado o crédito), su fecha probable y su monto, escritos a mano y por lo que realmente se gira (con IGV en las compras locales). Con eso, la hoja nueva **«Pagos comprometidos»** muestra mes a mes cuánto hay que pagar, a quién, cuánto ya venció sin marcarse como pagado y cuánto es firme (OC emitida) o todavía sin OC emitida, con el mismo criterio de la 08o.
+
+### 1.1 Alcance por entrega
+
+Cada pieza de la ficha lleva la marca **[E1]** o **[E2]**. Lo que no lleva marca es de la E1. La E2 se construye sobre la E1 ya publicada.
+
+| Pieza | E1 · `0.40.0 · Pagos` | E2 · `0.40.1 · Pagos` |
+|---|---|---|
+| Base de datos | Migración `0065` (`08P1`): `compra_pagos` (sin `activo`), `compras.pagos_revision`, `compras.pagos_con_igv`, `compra_pagos_foto`, `compra_escribir_pagos` (con `p_admite_pagado`, que en la E1 nadie pasa en verdadero), `guardar_pagos_compra`, `marcar_pago_compra`, `desmarcar_pago_compra` y `crear_compra_con_pagos`; termina con su fila en `migraciones_aplicadas` | Migración `08P2`: `importar_compra_con_pagos` |
+| Modalidades | Las cinco, en el editor, las etiquetas y los avisos | — |
+| Cuadre | «Valor para pagar» con la casilla «Pagos con IGV», diferencia y porcentaje; **solo avisa** | — |
+| Avisos | `pago_en_pasado`, `pagos_no_cuadran`, `costo_incompleto` e `igv_no_disponible` | Avisos de fecha contra la compra y las llegadas: `pago_antes_de_compra`, `adelanto_despues_de_llegada`, `contado_lejos_de_llegada`, `credito_lejos_de_llegada` y `adelanto_despues_de_credito` |
+| Contratos de API | `POST /api/compras` con pagos; `GET /api/compras` y `GET /api/compras/[id]` con forma de pago; filtro `forma_pago=sin`; `PATCH` (aviso de moneda); proponer y emitir la OC con `409 sin_forma_de_pago`; vista previa de emitir con la forma de pago; historial; `PUT …/pagos`; `POST …/pagado`; `POST …/desmarcar`; `GET /api/compras/pagos` (sin `?pagados`); el importador responde la lista de compras sin forma de pago | `GET /api/compras/pagos?pagados=1` y `tc_usd`; filtros `forma_pago=no_cuadra\|con_avisos`; `POST /api/compras/importar` con la hoja `PAGOS`; correo a SA |
+| Pantallas | Editor de la forma de pago (Nueva compra y `Modal` del detalle, selector «monto / %»); tarjeta del detalle con marcar y desmarcar; diálogo de emitir la OC; aviso al cancelar; chip y filtro «Sin forma de pago» en Registro; resumen del importador con enlaces; hoja básica (KPIs, cuadro por tipo y mes en bloques por moneda, detalle proveedor › compra › parte, aviso de compras sin forma de pago, tarjetas por mes en el celular, Excel con la hoja `PAGOS`) | Hoja `PAGOS` en la plantilla y la vista previa del importador; correo a SA; «Todo en soles»; «Mostrar pagados»; hojas `POR_MES` y `SIN_FORMA_DE_PAGO` del Excel; columna «Forma de pago» y chips «Pagos no cuadran» y «Revisar fechas de pago» en Registro |
+| Reglas (§5.4) | R-1 a R-27 | R-28 a R-37 |
+| Criterios (§6) | 1 a 16 | 17 a 24 |
+| Inventario (§9) | T0 (hecha), T1 a T7 de la E1 | T1 a T7 de la E2 |
 
 ## 2. Modelo de datos
 
@@ -55,20 +105,21 @@ Una **parte** es `(tipo, fecha probable, monto)`. Los tres tipos:
 
 | Tipo | Qué es | Cuándo se paga |
 |---|---|---|
-| `adelanto` | Pago antes de que llegue la mercadería | Antes de la llegada (típicamente al pedir o antes del zarpe) |
+| `adelanto` | Pago antes de que llegue la mercadería | Antes de la llegada (al pedir o antes del zarpe) |
 | `contado` | Pago al recibir o al facturar | En la llegada |
 | `credito` | Pago diferido después de recibir o facturar | Después de la llegada |
 
-La **modalidad** no se guarda: se deriva del conjunto de tipos presentes. Así no puede contradecir a las partes. Se admiten las cuatro de Javier:
+La **modalidad** no se guarda: se deriva del conjunto de tipos presentes. Así no puede contradecir a las partes. Se admiten las cinco de Javier (§12.1):
 
-| Modalidad (`ModalidadPago`) | Tipos presentes | Partes |
-|---|---|---|
-| `adelanto` · «Adelanto» | solo `adelanto` | 1 o más |
-| `contado` · «Contado» | solo `contado` | 1 o más (una por entrega, si se recibe en tandas) |
-| `credito` · «Crédito» | solo `credito` | 1 o más («en N cuotas») |
-| `adelanto_credito` · «Adelanto + crédito» | `adelanto` y `credito` | 1 o más de cada uno |
+| Modalidad (`ModalidadPago`) | Tipos presentes | Partes | Ejemplo de etiqueta |
+|---|---|---|---|
+| `adelanto` · «Adelanto» | solo `adelanto` | 1 o más | «Adelanto en 2 partes» |
+| `contado` · «Contado» | solo `contado` | 1 o más (una por entrega, si se recibe en tandas) | «Contado» |
+| `credito` · «Crédito» | solo `credito` | 1 o más («en N cuotas») | «Crédito en 3 cuotas» |
+| `adelanto_contado` · «Adelanto + contado» | `adelanto` y `contado` | 1 o más de cada uno | «Adelanto + contado: 1 + 1» |
+| `adelanto_credito` · «Adelanto + crédito» | `adelanto` y `credito` | 1 o más de cada uno | «Adelanto + crédito: 1 + 2» |
 
-Cualquier otro conjunto (`adelanto` + `contado`, `contado` + `credito` o los tres) se rechaza con `400 modalidad_no_admitida`. Ampliarlo es una regla de zod, **sin migración** (pregunta 1 de §11).
+Cualquier otro conjunto (`contado` + `credito`, o los tres) se rechaza con `400 modalidad_no_admitida`. Ampliarlo es una regla de zod, **sin migración**.
 
 *Por qué una lista y no columnas fijas* (`modalidad`, `n_cuotas`, `fecha_cuota_1..n`): Javier pide montos y fechas a mano y combinaciones con N partes de cada tipo. Una lista cubre todas las modalidades con la misma tabla, y la hoja de pagos la lee tal cual, una fila por parte.
 
@@ -80,76 +131,98 @@ Cualquier otro conjunto (`adelanto` + `contado`, `contado` + `credito` o los tre
 | `compra_id` | `uuid` FK `compras(id) on delete restrict` | no | Las compras nunca se borran |
 | `tipo` | `text` | no | `adelanto`, `contado` o `credito`. Catálogo en zod, **sin `check`** (criterio I9, como `estado`, `etapa` y `accion`) |
 | `fecha` | `date` | no | Fecha **probable** de pago, en día. La escribe la persona; nada la mueve |
-| `monto` | `numeric(14,2)` | no | `check (monto > 0)`. En la moneda de la compra (`compras.moneda`) |
+| `monto` | `numeric(14,2)` | no | `check (monto > 0)`. En la moneda de la compra (`compras.moneda`). Es **lo que se gira al proveedor**: con IGV si la compra tiene marcada «Pagos con IGV» |
 | `nota` | `text` | sí | `check (nota is null or char_length(nota) <= 120)`. Ej.: «contra copia de BL» |
 | `pagado_el` | `date` | sí | Fecha real del pago. Nula = sin pagar |
 | `pagado_por_id` | `uuid` FK `perfiles(id) on delete set null` | sí | Quién lo marcó |
-| `pagado_por_nombre` | `text` | sí | Foto del nombre, como `usuario_nombre` en el resto del modelo |
+| `pagado_por_nombre` | `text` | sí | Foto del nombre, leída de `perfiles` en la base (no del cuerpo) |
 | `pagado_registrado_at` | `timestamptz` | sí | Cuándo se marcó |
-| `activo` | `boolean not null default true` | no | Por convención y **sin uso**: quitar una parte borra la fila, como una entrega (`compra_linea_entregas`); el historial queda en `compra_eventos` |
 | `created_at`, `updated_at` | `timestamptz not null default now()` | no | Trigger `set_updated_at` |
 
 - `check compra_pagos_pagado_check ((pagado_el is null) = (pagado_registrado_at is null))`.
-- **Sin moneda por parte.** La moneda es la de la compra: una compra en USD se paga en USD. Pagar una parte en otra moneda queda fuera (§7).
+- **Sin columna `activo`** (excepción a PLAN §3, decisión 570). Quitar una parte **borra la fila** y el historial queda completo en `compra_eventos` (foto de antes y de después). Una columna `activo` sin uso invita a que una consulta la filtre y otra no; aquí no hay nada que «desactivar»: una parte existe o no.
+- **Sin moneda por parte.** La moneda es la de la compra. Pagar una parte en otra moneda queda fuera (§7).
 - **Sin columna de orden.** Las partes se ordenan al leer por `(fecha, tipo en el orden adelanto · contado · crédito, created_at, id)`. «Crédito 2 de 3» es la posición dentro de su tipo. Por eso las fechas se pueden escribir en cualquier orden.
-- **Índices:** `(compra_id, fecha)` (detalle y escritura; cubre la FK), `(fecha)` (hoja por rango) y `(pagado_por_id)` (FK; el advisor marca toda FK sin índice).
-- RLS activo sin políticas; `revoke all` a `public`, `anon` y `authenticated`; `grant select, insert, update, delete` a `service_role` (como `compra_linea_entregas`).
+- **Índices:** `(compra_id)` (detalle, escritura y la FK) y `(pagado_por_id)` (solo porque el advisor marca toda FK sin índice). **Sin índice por `fecha`**: la hoja lee todo lo sin pagar de las compras no canceladas (unas 230 partes en la T0), sin rango (M10).
+- RLS activo sin políticas; `revoke all` a `public`, `anon` y `authenticated`; `grant select, insert, update, delete` a `service_role`.
 
-### 2.3 Columna nueva en `compras`
+### 2.3 Columnas nuevas en `compras`
 
-`pagos_revision integer not null default 0`, con `check (pagos_revision >= 0)`.
+| Columna | Tipo | Notas |
+|---|---|---|
+| `pagos_revision` | `integer not null default 0`, `check (pagos_revision >= 0)` | Concurrencia propia de la forma de pago |
+| `pagos_con_igv` | `boolean not null default false` | La casilla **«Pagos con IGV»**. La escriben solo `crear_compra_con_pagos` y `guardar_pagos_compra`, junto con las partes |
 
 *Por qué una revisión aparte y no `compras.revision`*: editar los pagos **no cambia unidades, meses ni costos**. Si subiera `revision`:
 - desactualizaría la validación de embarques, porque la huella de 08f/08o lleva la `revision` de las compras firmes;
 - haría chocar con `409 compra_cambio` a quien edita líneas en paralelo.
 
-Es el mismo criterio que `editar_oc_compra` (08b-1b) y las fotos (decisión 88), que tampoco suben `revision`. Para no pisar dos ediciones de pagos simultáneas basta con `pagos_revision`.
+Es el mismo criterio que `editar_oc_compra` (08b-1b) y las fotos (decisión 88). Para no pisar dos ediciones de pagos simultáneas basta con `pagos_revision`. Sí se actualizan `updated_at` (por el trigger) y `updated_by_*`, como en cualquier escritura sobre la compra (M2).
 
-### 2.4 Funciones de la `0065` (todas `security invoker`, `search_path = ''` y solo `service_role`)
+*Por qué la casilla va en `compras` y no en cada parte ni solo en la foto del evento:*
+- **Es una propiedad de la compra, no de la parte.** Si fuera por parte, una compra podría tener partes con IGV y partes sin él, y el «Valor para pagar» no tendría un solo sentido.
+- **Tiene que poder leerse sin abrir el historial.** La hoja, el Registro y el detalle calculan el cuadre en cada lectura; guardarla solo en `compra_eventos.despues` obligaría a buscar el último evento de cada compra.
+- **No se deriva del país del proveedor** (§13.1): 30 de los 55 proveedores no tienen país, y una compra local puede ser de un proveedor sin país.
+- **Viaja con las partes:** la escriben las mismas funciones, sube `pagos_revision`, entra en la foto de pagos (`antes` y `despues`) y se bloquea en las mismas etapas. Cambiar solo la casilla es una edición de la forma de pago (`editar_pagos`).
+- **`default false` y obligatoria en la API.** El valor por defecto de la base solo vale para las compras sin partes, donde no se usa. Cada vez que se guarda la forma de pago, zod exige `pagos_con_igv` explícito (sin valor por defecto), y el editor la propone según la moneda (§4.1).
 
-1. **`compra_pagos_foto(p_compra uuid) returns jsonb`**: devuelve el arreglo ordenado de partes, con `id`, `tipo`, `fecha`, `monto`, `nota` y `pagado_el`. Es lo que va en `antes` y `despues` de los eventos.
-2. **`compra_escribir_pagos(p_compra uuid, p_pagos jsonb) returns void`** (interna):
+### 2.4 Funciones de la `0065` (todas `security invoker`, `search_path = ''`, solo `service_role`, con `revoke`, `grant` y `comment on`)
+
+1. **`compra_pagos_foto(p_compra uuid) returns jsonb`**: devuelve `{ con_igv, partes: [...] }`, con las partes ordenadas y, de cada una, `id`, `tipo`, `fecha`, `monto`, `nota` y `pagado_el`. Es lo que va en `antes` y `despues` de los eventos `definir_pagos` y `editar_pagos`.
+2. **`compra_escribir_pagos(p_compra uuid, p_pagos jsonb, p_admite_pagado boolean default false) returns void`** (interna, sin candado propio: la llama una función que ya bloqueó la compra):
    - recibe la lista completa: una parte con `id` se actualiza, sin `id` se inserta y una parte guardada que no viene se borra;
-   - una parte con `pagado_el` no nulo **no se cambia ni se borra**: si cambia el tipo, la fecha o el monto, o si falta en la lista, lanza `CP001 pago_pagado`;
-   - valida la forma (arreglo de 1 a 24, `tipo` no vacío, `fecha` válida y `monto > 0` con dos decimales); el catálogo de tipos y de modalidades lo valida zod.
-3. **`guardar_pagos_compra(p_compra uuid, p_pagos_revision integer, p_pagos jsonb, p_motivo text, p_actor jsonb, p_resumen text default null) returns jsonb`**. Bajo `for no key update` de la compra comprueba, en este orden:
+   - una parte guardada con `pagado_el` no nulo **no se cambia ni se borra**: si cambia el tipo, la fecha o el monto, o si falta en la lista, lanza `CP001 pago_pagado`;
+   - con `p_admite_pagado = false`, una parte de entrada que trae `pagado_el` lanza `CP002 pagado_no_admitido`. En la E1 nadie pasa `true`; el parámetro existe para que la E2 no cambie la firma (una firma distinta en plpgsql es una sobrecarga, no un reemplazo);
+   - valida la forma: arreglo de 1 a 24, `tipo` no vacío, `fecha` válida y `monto > 0` con dos decimales. El catálogo de tipos y de modalidades lo valida zod.
+   - Como exige al menos una parte, **una compra con forma de pago no puede volver a quedarse sin ella**.
+3. **`guardar_pagos_compra(p_compra uuid, p_pagos_revision integer, p_con_igv boolean, p_pagos jsonb, p_motivo text, p_actor jsonb, p_resumen text default null) returns jsonb`**. Deriva la restricción del actor como `importar_compra` (`0034`): es restringido si `p_actor.restringido` es verdadero **o** su perfil, leído de `perfiles`, es comprador; sin perfil activo, `sin_permiso`. Bajo `for no key update` de la compra comprueba, en este orden:
    - `no_encontrada`;
    - `compra_cancelada`;
-   - `solo_borrador_propio`: con `p_actor.restringido` (comprador), solo su borrador, la misma regla que `editar_compra`;
+   - `solo_borrador_propio`: un actor restringido solo edita su borrador (`perfil_id` = actor), la misma regla que `editar_compra`;
    - `pagos_cambio`: `pagos_revision` distinta;
-   - `en_aprobacion`: etapa en propuesta o aprobación y **la compra ya tenía partes**; con cero partes se permite completar (§5, R-6);
+   - `en_aprobacion`: etapa en propuesta o aprobación y **la compra ya tenía partes**; con cero partes se permite completar (§2.5, R-6);
    - `motivo_requerido`: compra no borrador sin motivo.
 
-   Luego escribe con `compra_escribir_pagos`, sube `pagos_revision`, **no toca `revision`** y deja el evento `editar_pagos` (o `definir_pagos` si antes no había partes) con la foto de antes y la de después. Devuelve `{ ok, pagos_revision, accion }`.
-4. **`marcar_pago_compra(p_pago uuid, p_pagos_revision integer, p_pagado boolean, p_fecha date, p_motivo text, p_actor jsonb) returns jsonb`**. Bloquea la compra de la parte y comprueba:
-   - `pago_no_encontrado` y `pagos_cambio`;
-   - `sin_permiso`: actor restringido;
-   - `compra_cancelada`, solo al marcar;
-   - `sin_oc_emitida`: compra en borrador, solo al marcar;
-   - `ya_pagado` y `no_pagado`;
-   - `fecha_invalida`: al marcar, `p_fecha` mayor que la fecha de Lima de hoy;
-   - `motivo_requerido`: al desmarcar.
+   Luego escribe con `compra_escribir_pagos`, pone `pagos_con_igv`, sube `pagos_revision`, actualiza `updated_by_*`, **no toca `revision`** y deja el evento `editar_pagos` (o `definir_pagos` si antes no había partes) con la foto de antes y la de después. Devuelve `{ ok, pagos_revision, accion }`.
+4. **`marcar_pago_compra(p_compra uuid, p_pago uuid, p_fecha date, p_esperado jsonb, p_actor jsonb) returns jsonb`**. Vuelve a leer de `perfiles` el actor (`p_actor.perfil_id`) y exige que exista y esté activo (si no, `sin_permiso`); **cualquiera de los cuatro roles puede marcar**. Bloquea la compra y comprueba:
+   - `pago_no_encontrado`: la parte no existe o no es de `p_compra`;
+   - `sin_oc_emitida`: la compra no está en etapa `oc_emitida` (borradores y desestimadas). Una compra **cancelada después de la OC sí se puede marcar** (§13.2);
+   - `pago_cambio`: la `fecha` o el `monto` de la parte no son los de `p_esperado` (`{ fecha, monto }`, lo que la persona vio);
+   - `ya_pagado`;
+   - `fecha_invalida`: `p_fecha` mayor que la fecha de Lima de hoy, o anterior a `2020-01-01`.
 
-   Sube `pagos_revision` y deja el evento `marcar_pago` o `desmarcar_pago`, con `antes`/`despues` de esa parte y `linea_id` nulo.
-5. **`crear_compra_con_pagos(p_compra jsonb, p_actor jsonb) returns jsonb`**: llama a `crear_compra(p_compra - 'pagos', p_actor)`. Si responde `ok`, escribe `p_compra->'pagos'` con `compra_escribir_pagos` y deja `definir_pagos`. Todo pasa en la misma transacción: si los pagos fallan, la excepción deshace también la compra. Si `crear_compra` responde `ok:false`, lo devuelve sin escribir nada.
-6. **`importar_compra_con_pagos(p_compra jsonb, p_actor jsonb) returns jsonb`**: igual sobre `importar_compra`. Si `p_compra` no trae `pagos` (compra existente a la que solo se le agregan líneas), no toca los pagos. Si la compra ya existía, solo escribe cuando no tenía partes. La respuesta suma `pagos: "definidos" | "completados" | "sin_cambios" | "distintos" | "no_vienen"`. Con `distintos` no escribe nada: la pantalla avisa (§3.6).
+   Escribe `pagado_el`, `pagado_por_id`, `pagado_por_nombre` (de `perfiles`) y `pagado_registrado_at`; sube `pagos_revision`; actualiza `updated_by_*`; deja el evento `marcar_pago` con `antes` y `despues` de esa parte y `linea_id` nulo.
+5. **`desmarcar_pago_compra(p_compra uuid, p_pago uuid, p_motivo text, p_esperado jsonb, p_actor jsonb) returns jsonb`**. Igual que la anterior, pero **exige en la base que el rol leído de `perfiles` sea `admin`, `planner` o `gerente_compras`** (si no, `sin_permiso`), aunque la ruta ya lo filtre con `requirePlanner` (I7). Comprueba `pago_no_encontrado`, `pago_cambio`, `no_pagado` y `motivo_requerido` (1 a 300). Vacía las cuatro columnas de pagado, sube `pagos_revision`, actualiza `updated_by_*` y deja `desmarcar_pago` con el motivo. No exige etapa: una parte pagada solo existe en compras con OC emitida.
+6. **`crear_compra_con_pagos(p_compra jsonb, p_actor jsonb) returns jsonb`**: llama a `crear_compra(p_compra - 'pagos' - 'pagos_con_igv', p_actor)`. Si responde `ok`, escribe `p_compra->'pagos'` con `compra_escribir_pagos`, pone `pagos_con_igv`, deja `pagos_revision = 1` y el evento `definir_pagos`. Todo pasa en la misma transacción: si los pagos fallan, la excepción deshace también la compra. Si `crear_compra` responde `ok:false`, lo devuelve sin escribir nada.
 
-*Por qué envoltorios y no reescribir `crear_compra` e `importar_compra`*: las dos son largas y ya se reemplazaron en la `0049`, la `0054` y la `0034`. Copiarlas otra vez arriesga perder un ajuste. Un envoltorio en plpgsql corre en la misma transacción que la función que llama, así que da la misma atomicidad sin tocar su cuerpo. Las funciones viejas siguen vivas: el código de antes del despliegue las sigue llamando sin pagos. La migración es **inocua** y se aplica antes del código.
+La migración **termina con el `insert` en `migraciones_aplicadas`** (`on conflict (nombre) do nothing`), como la `0035` y la `0064` (M8).
 
-*Lo que la base no garantiza y sí TS:* «al menos una parte» al crear (en la base no cabe sin un trigger diferido entre tablas), la modalidad admitida, el cuadre con el total y las reglas de proponer y emitir la OC. Es el mismo reparto que `sin_oc_vencido` y `fecha_compra_posterior` (08o): la base garantiza la forma y la auditoría; TS, las reglas de negocio.
+**[E2] Migración `08P2`:**
 
-### 2.5 Compras que ya existen
+7. **`importar_compra_con_pagos(p_compra jsonb, p_actor jsonb) returns jsonb`**: igual sobre `importar_compra`. Si `p_compra` no trae `pagos`, no toca los pagos. Si la compra ya existía, solo escribe cuando no tenía partes. Llama a `compra_escribir_pagos` con `p_admite_pagado = true` **solo** si el rol leído de `perfiles` es `admin`, `planner` o `gerente_compras` y la compra está en `oc_emitida` (I1); si no, una parte con `pagado_el` da `CP002`. La respuesta suma `pagos: "definidos" | "completados" | "sin_cambios" | "distintos" | "no_vienen"`. Con `distintos` no escribe nada: la pantalla avisa (§3.7).
 
-**No se inventa nada y no hay backfill.** Una compra sin ninguna parte es una compra **«Sin forma de pago»**. Es un estado derivado (`forma_pago.cuadre = "sin_forma_pago"`), sin columna ni fecha de corte: después de esta versión ninguna vía crea compras sin partes, así que toda compra sin partes es heredada (o se creó en la ventana entre la migración y el código).
+*Por qué envoltorios y no reescribir `crear_compra` e `importar_compra`*: las dos son largas y ya se reemplazaron en la `0049`, la `0054` y la `0034`. Copiarlas otra vez arriesga perder un ajuste. Un envoltorio en plpgsql corre en la misma transacción que la función que llama, así que da la misma atomicidad sin tocar su cuerpo. Las funciones viejas siguen vivas: el código anterior al despliegue las sigue llamando sin pagos. La migración es **inocua** y se aplica antes del código.
 
-| Situación de la compra heredada | Qué pasa | Cuándo se exige completarla |
+*Lo que la base no garantiza y sí TS:* «al menos una parte» al crear desde el formulario (en la base no cabe sin un trigger diferido entre tablas), la modalidad admitida, el cuadre y la regla de proponer y emitir la OC. Es el mismo reparto que `sin_oc_vencido` y `fecha_compra_posterior` (08o): la base garantiza la forma, los permisos de escritura y la auditoría; TS, las reglas de negocio.
+
+### 2.5 Compras sin forma de pago
+
+**No se inventa nada y no hay relleno hacia atrás.** Una compra sin ninguna parte es una compra **«Sin forma de pago»**, venga de donde venga: creada antes de la E1, importada sin forma de pago (§3.7) o creada con el código viejo en la ventana de despliegue. Es un estado derivado (`forma_pago.cuadre = "sin_forma_pago"`), sin columna ni fecha de corte. Al publicar la E1 son las 76 compras de la T0.
+
+| Situación | Qué pasa | Cuándo se exige completarla |
 |---|---|---|
 | Borrador en negociación | Se edita como hoy. El detalle y Registro la marcan «Sin forma de pago» | **Al proponer** (`409 sin_forma_de_pago`) |
 | Borrador en propuesta, aprobación JPA o SA | Su contenido sigue congelado, **salvo completar la forma de pago** (de cero a N partes) | **Al emitir la OC** (`409 sin_forma_de_pago`). Sin esta excepción habría que devolverla a negociación solo para escribir los pagos |
-| Confirmada o recibida | Edita quien hoy edita una compra con OC (admin, planner y gerente, con motivo) | **Nunca se bloquea nada**: no se puede volver a emitir. La hoja la muestra en el aviso «Sin forma de pago» con su valor, para que el flujo de caja no parezca completo |
+| Con OC emitida (confirmada o recibida) | La completan admin, planner y gerente, con motivo | **Nunca se bloquea nada**: no se puede volver a emitir. La hoja la cuenta en el aviso «Sin forma de pago» con su valor, para que el flujo de caja no parezca completo |
 | Cancelada (desestimada o cancelada con OC) | No se edita | No se exige |
 
-Ningún flujo de hoy se rompe: editar cabecera y líneas, recibir, cerrar, reprogramar, mover o partir y validar siguen igual. Solo **proponer** y **emitir la OC** ganan una condición nueva.
+Ningún flujo de hoy se rompe: editar cabecera y líneas, importar, recibir, cerrar, reprogramar, mover o partir y validar siguen igual. Solo **proponer** y **emitir la OC** ganan una condición nueva.
+
+### 2.6 Valor para pagar (no se guarda)
+
+- **Costo vigente** = `Σ (unidades − unidades_canceladas) × costo_unitario` de las líneas activas. Usa las unidades vigentes y no las originales: con saldo cerrado, al proveedor se le paga lo recibido.
+- **Valor para pagar** = costo vigente × `(1 + igv_pct / 100)` si `pagos_con_igv`, o el costo vigente si no; redondeado a 2 decimales al final. `igv_pct` es el de la versión vigente de M15, leído en cada consulta.
+- Es una cifra **distinta del «Costo» que ya muestra el detalle** (unidades originales, sin IGV), y la pantalla lo rotula así (M3).
 
 ## 3. Contratos de API
 
@@ -160,10 +233,10 @@ Todas las respuestas van con `{ data }` (`ok()` de `src/lib/api/respuestas.ts`) 
 ```ts
 export const TIPOS_PAGO = ["adelanto", "contado", "credito"] as const;
 export type TipoPago = (typeof TIPOS_PAGO)[number];
-export const MODALIDADES_PAGO = ["adelanto", "contado", "credito", "adelanto_credito"] as const;
+export const MODALIDADES_PAGO = ["adelanto", "contado", "credito", "adelanto_contado", "adelanto_credito"] as const;
 export const MAX_PARTES_PAGO = 24;
-export const TOLERANCIA_CUADRE_PAGOS = 1;      // ±1.00 en la moneda de la compra
-export const DIAS_CREDITO_LEJOS = 180;
+export const TOLERANCIA_CUADRE_PAGOS = 1;      // ±1.00 en la moneda de la compra; solo decide el aviso
+export const DIAS_CREDITO_LEJOS = 180;          // [E2]
 
 type PagoApi = {
   id: string; tipo: TipoPago; parte: number; partes_del_tipo: number;   // «Crédito 2 de 3»
@@ -174,189 +247,212 @@ type PagoApi = {
 type FormaPagoApi = {
   modalidad: ModalidadPago | null;               // null = sin forma de pago
   partes: { adelanto: number; contado: number; credito: number };
+  con_igv: boolean;                              // la casilla «Pagos con IGV»
+  igv_pct: number | null;                        // el de M15 usado en el cálculo
   total_pagos: number;
-  valor: number | null;                          // Σ (unidades − canceladas) × costo de las líneas activas, a 2 decimales
+  costo_vigente: number | null;                  // Σ (unidades − canceladas) × costo, sin IGV
+  valor_para_pagar: number | null;               // costo_vigente × (1 + igv) si con_igv
   valor_completo: boolean;                       // todas las líneas activas tienen costo
-  cuadre: "cuadra" | "no_cuadra" | "sin_costo" | "sin_lineas" | "sin_forma_pago";
-  diferencia: number | null;                     // total_pagos − valor, si se puede comparar
+  cuadre: "cuadra" | "no_cuadra" | "sin_costo" | "sin_lineas" | "sin_igv" | "sin_forma_pago";
+  diferencia: number | null;                     // total_pagos − valor_para_pagar, si se puede comparar
+  diferencia_pct: number | null;                 // diferencia / valor_para_pagar × 100, a 1 decimal
   avisos: AvisoPagoApi[];
 };
 type AvisoPagoApi = { codigo: CodigoAvisoPago; pago_id: string | null; texto: string };
 ```
 
-`parteSchema` (zod, `esquemas.ts`): `strictObject({ id?: uuid, tipo: enum(TIPOS_PAGO), fecha: fechaSchema, monto: number > 0 y ≤ 100,000,000,000 con dos decimales a lo sumo, nota?: texto ≤ 120 })`. La fecha debe caer entre `2020-01-01` y hoy + 5 años. `partesSchema = array(parteSchema).min(1, "Indica la forma de pago.").max(24)` con `superRefine`: modalidad admitida (`modalidad_no_admitida`) e `id` sin repetir.
+`parteSchema` (zod, `esquemas.ts`): `strictObject({ id?: uuid, tipo: enum(TIPOS_PAGO), fecha: fechaSchema, monto: number > 0 y ≤ 100,000,000,000 con dos decimales a lo sumo, nota?: texto ≤ 120 })`. La fecha debe caer entre `2020-01-01` y hoy + 5 años. `partesSchema = array(parteSchema).min(1, "Indica la forma de pago.").max(24)` con `superRefine`: modalidad admitida (`modalidad_no_admitida`) e `id` sin repetir. `formaPagoSchema = strictObject({ pagos_con_igv: boolean, pagos: partesSchema })`, sin valor por defecto para la casilla.
 
 ### 3.2 Compras: lo que cambia
 
-| Ruta | Guard | Cambio |
-|---|---|---|
-| `POST /api/compras` | `requireUser` | `crearCompraSchema` suma **`pagos: partesSchema`** (obligatoria). Sin ella, `400` con «Indica la forma de pago.». Escribe con `crear_compra_con_pagos`. La respuesta suma `forma_pago` y los avisos de pago entre sus `avisos` |
-| `GET /api/compras` | `requireUser` | Cada compra suma `forma_pago` (sin la lista `pagos`, para no engordar la lista). Filtro nuevo `?forma_pago=sin\|no_cuadra\|con_avisos` |
-| `GET /api/compras/[id]` | `requireUser` | Suma `pagos: PagoApi[]`, `pagos_revision`, `forma_pago`, `puede.editar_pagos` y `puede.marcar_pagado` |
-| `PATCH /api/compras/[id]` | `requireUser` | Si cambia la moneda y hay partes, el aviso `moneda_sin_conversion` dice también «Los pagos conservan sus cifras: revísalos» |
-| `POST /api/compras/[id]/etapa` (`proponer`) | `requireUser` | `409 sin_forma_de_pago` o `409 pagos_no_cuadran`, comprobados en `puedeCambiarEtapa` después de `sin_lineas` y antes de `llegada_vencida`. `pagos_no_cuadran` lleva `detalle: { moneda, valor, total_pagos, diferencia }` |
-| `POST /api/compras/[id]/confirmar` (emitir OC) | `requirePlanner` | Los mismos dos `409`, antes del RPC |
-| `GET /api/compras/[id]/historial` | `requireUser` | Lista los eventos `definir_pagos`, `editar_pagos`, `marcar_pago` y `desmarcar_pago` con su resumen («Pagos: Crédito 1 de 2 · 15-mar-27 → 30-mar-27») |
+| Ruta | Guard | Cambio | Entrega |
+|---|---|---|---|
+| `POST /api/compras` | `requireUser` | `crearCompraSchema` suma **`pagos_con_igv`** y **`pagos: partesSchema`** (obligatorias). Sin pagos, `400` con «Indica la forma de pago.». Escribe con `crear_compra_con_pagos`. La respuesta suma `forma_pago` y sus avisos | E1 |
+| `GET /api/compras` | `requireUser` | Cada compra suma `forma_pago` (sin la lista de partes). Filtro `?forma_pago=sin` | E1 |
+| `GET /api/compras` | `requireUser` | Filtro `?forma_pago=no_cuadra\|con_avisos` | E2 |
+| `GET /api/compras/[id]` | `requireUser` | Suma `pagos: PagoApi[]`, `pagos_revision`, `forma_pago`, `puede.editar_pagos`, `puede.marcar_pagado` y `puede.desmarcar_pagado` | E1 |
+| `PATCH /api/compras/[id]` | `requireUser` | Si cambia la moneda y hay partes, el aviso `moneda_sin_conversion` dice también «Los pagos conservan sus cifras: revísalos» | E1 |
+| `POST /api/compras/[id]/etapa` (`proponer`) | `requireUser` | `409 sin_forma_de_pago`, comprobado en `puedeCambiarEtapa` después de `sin_lineas` y antes de `llegada_vencida`. **El cuadre no bloquea** | E1 |
+| `POST /api/compras/[id]/confirmar` (emitir OC) | `requirePlanner` | `409 sin_forma_de_pago` antes del RPC, junto a las comprobaciones de hoy. Con `?previsualizar=1`, `VistaPreviaConfirmarApi` suma `forma_pago` y `pagos` para el diálogo. **El cuadre no bloquea** | E1 |
+| `POST /api/compras/[id]/cancelar` | `requirePlanner` | Sin cambio de contrato: el diálogo cuenta las partes pagadas con lo que ya trae `GET /api/compras/[id]` (M12) | E1 |
+| `GET /api/compras/[id]/historial` | `requireUser` | Lista `definir_pagos`, `editar_pagos`, `marcar_pago` y `desmarcar_pago` con su resumen («Pagos: Crédito 1 de 2 · 15-mar-27 → 30-mar-27», «Pagos con IGV: no → sí») | E1 |
 
 `ACCIONES_EVENTO` suma las cuatro acciones nuevas.
 
 ### 3.3 `PUT /api/compras/[id]/pagos` (nueva): guardar la forma de pago
 
-- **Guard:** `requireUser`. Se registra en `ESCRITURAS_ABIERTAS_A_COMPRADOR` (`tests/api.guards.analizador.ts`). El permiso fino es `puedeEditarPagos`.
-- **Cuerpo:** `strictObject({ pagos_revision: int ≥ 0, pagos: partesSchema, motivo?: texto ≤ 300 })`.
-- **Respuesta `200`:** `{ data: { compra_id, pagos_revision, pagos: PagoApi[], forma_pago: FormaPagoApi } }`.
+- **Guard:** `requireUser`. Se registra en `ESCRITURAS_ABIERTAS_A_COMPRADOR` (`tests/api.guards.analizador.ts`, citando la decisión 575). El permiso fino es `puedeEditarPagos`, y la base lo repite.
+- **Cuerpo:** `strictObject({ pagos_revision: int ≥ 0, pagos_con_igv: boolean, pagos: partesSchema, motivo?: texto ≤ 300 })`.
+- **Respuesta `200`:** `{ data: { compra_id, pagos_revision, pagos: PagoApi[], forma_pago: FormaPagoApi } }`. Si no cuadra, `forma_pago.avisos` trae `pagos_no_cuadran`: **se guarda igual**.
 
 | Código | HTTP | Cuándo |
 |---|---|---|
 | `datos_invalidos` / `modalidad_no_admitida` | 400 | zod |
 | `sin_permiso` / `solo_borrador_propio` | 403 | `puedeEditarPagos` falso, o la base lo repite bajo candado |
 | `no_encontrada` | 404 | |
-| `pagos_cambio` | 409 | Otra persona guardó antes (ofrece recargar) |
+| `pagos_cambio` | 409 | Otra persona guardó o marcó antes (ofrece recargar) |
 | `compra_cancelada` | 409 | |
 | `en_aprobacion` | 409 | En propuesta o aprobación, con partes ya guardadas |
 | `motivo_requerido` | 409 | Compra con OC emitida sin motivo |
-| `pagos_no_cuadran` | 409 | **Solo con OC emitida** y `valor_completo`: \|diferencia\| > 1.00. En borrador es aviso |
 | `pago_pagado` | 409 | Se cambió o quitó una parte pagada (detalle: `pago_id`) |
 
-### 3.4 `POST /api/compras/[id]/pagos/[pagoId]/pagado` (nueva): marcar o desmarcar pagado
+### 3.4 `POST /api/compras/[id]/pagos/[pagoId]/pagado` (nueva): marcar pagado
 
-- **Guard:** `requirePlanner` (admin, planner y gerente de compras).
-- **Cuerpo:** unión discriminada `{ pagos_revision, pagado: true, fecha: aaaa-mm-dd }` | `{ pagos_revision, pagado: false, motivo: 1 a 300 }`.
-- **Respuesta `200`:** `{ data: { pagos_revision, pago: PagoApi, forma_pago: FormaPagoApi } }`.
-- **Errores:**
-  - `400`: zod, o `fecha_invalida` (fecha futura).
-  - `403`: el comprador lo recibe del guard.
-  - `404 pago_no_encontrado`: también si la parte no es de esa compra.
-  - `409`: `pagos_cambio`, `compra_cancelada`, `sin_oc_emitida`, `ya_pagado`, `no_pagado` o `motivo_requerido`.
+- **Guard:** `requireUser`. Se registra en `ESCRITURAS_ABIERTAS_A_COMPRADOR` citando la decisión 576. El permiso fino es `puedeMarcarPagado` (los cuatro roles, compra en `oc_emitida`), y la base lo repite.
+- **Cuerpo:** `strictObject({ fecha: aaaa-mm-dd, esperado: strictObject({ fecha: aaaa-mm-dd, monto: number }) })`. **No pide `pagos_revision`** (I3): `esperado` es la fecha y el monto de esa parte tal como los vio la persona, así que marcar una parte no choca con que otra persona haya marcado otra parte de la misma compra.
+- **Respuesta `200`:** `{ data: { compra_id, pagos_revision, pago: PagoApi, forma_pago: FormaPagoApi, puede_desmarcar: boolean } }`.
 
-### 3.5 `GET /api/compras/pagos` (nueva): la hoja
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `datos_invalidos` / `fecha_invalida` | 400 | zod, o fecha futura o anterior a 2020 |
+| `sin_permiso` | 403 | Perfil inexistente o inactivo (guard o base) |
+| `pago_no_encontrado` | 404 | También si la parte no es de esa compra |
+| `sin_oc_emitida` | 409 | Compra en borrador o desestimada |
+| `pago_cambio` | 409 | La fecha o el monto de la parte cambiaron desde que se vio (ofrece recargar) |
+| `ya_pagado` | 409 | |
+
+### 3.5 `POST /api/compras/[id]/pagos/[pagoId]/desmarcar` (nueva): desmarcar pagado
+
+- **Guard:** `requirePlanner` (admin, planner y gerente de compras). No entra en las listas del comprador. La base vuelve a comprobar el rol (§2.4.5).
+- **Cuerpo:** `strictObject({ motivo: texto 1 a 300, esperado: strictObject({ fecha, monto }) })`.
+- **Respuesta `200`:** `{ data: { compra_id, pagos_revision, pago: PagoApi, forma_pago: FormaPagoApi } }`.
+- **Errores:** `400` zod; `403` del guard o `sin_permiso` de la base; `404 pago_no_encontrado`; `409 pago_cambio` o `no_pagado`.
+
+*Por qué dos rutas y no una con `pagado: true | false`*: cada ruta tiene un solo guard fijo, y el analizador de guardas (`api.guards.analizador.ts`) lo comprueba por ruta y método. Con una sola ruta, el control de quién desmarca quedaría solo dentro del handler.
+
+### 3.6 `GET /api/compras/pagos` (nueva): la hoja
 
 - **Guard:** `requireUser`, registrada en `LECTURAS_ABIERTAS_A_COMPRADOR` (decisión 578).
-- **Consulta:** `?pagados=1` suma las partes pagadas de los últimos 12 meses; sin él, solo vienen las sin pagar. Los demás filtros se aplican en el navegador, como en Necesidades de compra.
-- **Lee:** compras no canceladas con sus partes, líneas activas (costo, unidades y canceladas), meses de entrega y proveedor. Las partes pagadas de compras canceladas solo vienen con `pagados=1`.
+- **Lee:** compras no canceladas con sus partes sin pagar, líneas activas (costo, unidades y canceladas), proveedor e `igv_pct` vigente; y la lista de compras sin forma de pago. Todos los filtros se aplican en el navegador, como en Necesidades de compra. **Sin `?desde`** (M10): la T0 mide unas 230 partes.
 - **Respuesta:**
 
 ```ts
 { data: {
   hoy: string;                                    // fecha de Lima
-  tc_usd: { valor: number; version: number } | null;   // parametros_teoricos vigente
   pagos: PagoHojaApi[];
   sin_forma_pago: { compra_id: string; numero: string; numero_oc: string | null; etapa: EtapaCompra; firme: boolean;
-                    proveedor: string; moneda: Moneda; valor: number | null; mia: boolean }[];
+                    proveedor: string; moneda: Moneda; valor_para_pagar: number | null; mia: boolean }[];
+  tc_usd?: { valor: number; version: number } | null;   // [E2] parametros_teoricos vigente
 } }
 type PagoHojaApi = PagoApi & {
   compra: { id: string; numero: string; numero_oc: string | null; etapa: EtapaCompra; firme: boolean; cancelada: boolean;
             moneda: Moneda; proveedor: { id: string; nombre: string; es_intercompany: boolean };
-            comprador: string | null; mia: boolean; cuadre: FormaPagoApi["cuadre"] };
+            registrada_por: string | null;        // compras.usuario_nombre (M11)
+            mia: boolean; cuadre: FormaPagoApi["cuadre"];
+            puede_marcar: boolean; puede_desmarcar: boolean };   // I3
   mes: string;                                    // aaaa-mm de `fecha` (o de `pagado.el` si está pagada)
   avisos: CodigoAvisoPago[];
 };
 ```
 
-- `firme` = estado `confirmada` o `recibida` (`ESTADOS_QUE_CUENTAN`). Sin OC emitida = `ESTADOS_SIN_OC_EMITIDA`, el criterio de la 08o. `mia` es la misma regla que «Mis compras» del Registro: un filtro, no un permiso (decisión 28).
+- `firme` = estado `confirmada` o `recibida` (`ESTADOS_QUE_CUENTAN`). Sin OC emitida = `ESTADOS_SIN_OC_EMITIDA`, el criterio de la 08o. `mia` es la regla de «Mis compras» del Registro (`compraEsMia`, por GM): un filtro, no un permiso (decisión 28). Para su valor, `sin_forma_pago` pone el «Valor para pagar» con la casilla que tenga la compra (falsa si nunca tuvo partes), así que en las compras locales sin forma de pago **es el costo sin IGV** y la pantalla lo dice.
+- **[E2]** `?pagados=1` suma las partes pagadas de los últimos 12 meses, también las de compras canceladas, y `tc_usd`.
 - **Errores:** los del guard y `500` de lectura.
-- **Tamaño:** `datos` mide en la T0 cuántas partes habría con una compra media de 3. Si la respuesta pasa de 2 MB, `backend` agrega `?desde=aaaa-mm` antes de publicar (§8, riesgo 7).
 
-### 3.6 `POST /api/compras/importar`: lo que cambia
+### 3.7 `POST /api/compras/importar`: lo que cambia
 
-- **Cuerpo:** `importarComprasSchema` suma `pagos: array(filaPagoImportacionSchema).max(20_000).default([])`, la hoja `PAGOS`. Cada fila lleva las celdas `proveedor`, `referencia`, `tipo`, `fecha`, `monto`, `nota` y `pagado_el`; `pagado_el` solo vale en la carga inicial y se ignora en la normal.
+**E1: el importador importa como siempre.**
+- La compra nueva queda «Sin forma de pago» (§12.4). Lo mismo en la carga inicial.
+- El cuerpo y la escritura no cambian (sigue `importar_compra`).
+- **Reporte:** suma `sin_forma_de_pago: { compra_id, numero, proveedor, referencia, etapa }[]` con las compras **creadas o con líneas nuevas en esta importación** que quedaron sin partes.
+
+**[E2] Hoja `PAGOS`:**
+- **Cuerpo:** `importarComprasSchema` suma `pagos: array(filaPagoImportacionSchema).max(20_000).default([])`. Cada fila lleva `proveedor`, `referencia`, `tipo`, `fecha`, `monto`, `nota` y `pagado_el`.
 - **Lectura:**
   - `TIPO` acepta `ADELANTO`/`ANTICIPO`, `CONTADO` y `CREDITO`/`CRÉDITO`/`CUOTA`;
-  - `FECHA` y `PAGADO_EL` se leen con `leerFecha`;
-  - `MONTO` con el mismo lector numérico que `COSTO_UNITARIO`;
-  - la clave es `(PROVEEDOR, REFERENCIA)` normalizada como la de las compras.
+  - `FECHA` y `PAGADO_EL` se leen con `leerFecha`; `MONTO`, con el lector numérico de `COSTO_UNITARIO`;
+  - la clave es `(PROVEEDOR, REFERENCIA)` normalizada como la de las compras;
+  - la hoja trae también `CON_IGV` (`SI`/`NO`) por compra, en la primera fila de cada compra; vacía, se propone por la moneda como en el editor (§4.1).
 - **Compra nueva** (normal o carga inicial):
-  - sin filas en `PAGOS` → la compra se omite con `sin_forma_de_pago`;
-  - con filas inválidas → `pagos_invalidos`, con la fila de `PAGOS` y el motivo;
-  - modalidad fuera de las cuatro → `modalidad_no_admitida`;
-  - en la carga inicial, partes que no cuadran con el valor completo → `pagos_no_cuadran`;
-  - en la normal, las que no cuadran pasan con aviso.
+  - sin filas en `PAGOS` → se importa sin forma de pago y entra en `sin_forma_de_pago` (igual que en la E1);
+  - con alguna fila inválida o una modalidad fuera de las cinco → **la compra se importa sin pagos** y cada fila mala da su aviso (`pago_invalido` con la fila y el motivo, o `modalidad_no_admitida`) (I5). No se escribe una forma de pago a medias;
+  - si no cuadra → se importa con el aviso `pagos_no_cuadran`. **Nunca se omite por el cuadre**, tampoco en la carga inicial.
 - **Compra que ya existe:**
-  - sin partes guardadas → se completan (`pagos_completados`) con `guardar_pagos_compra` y el motivo «Importado de <archivo>» si la compra tiene OC. Si no hay líneas nuevas, se escribe sin llamar a `importar_compra`;
+  - sin partes guardadas → se completan (`pagos_completados`) con el motivo «Importado de <archivo>» si tiene OC. Si no hay líneas nuevas, se escribe con `guardar_pagos_compra` sin llamar a `importar_compra`. El comprador solo completa sus borradores (la regla de siempre);
   - iguales a las guardadas → nada;
   - distintas → aviso `pagos_distintos` («edítalos en el detalle»), sin escribir. Mismo criterio que una línea `cambiada`.
+- **`PAGADO_EL`** (I1): solo vale si quien importa es admin, planner o gerente y la compra está en `oc_emitida`; sirve para cargar de una vez las partes ya pagadas de las compras con OC de hoy. Si lo trae un comprador, o una compra sin OC emitida, la fila da el aviso `pagado_no_admitido` y la compra se importa sin pagos (I5).
 - **Filas de `PAGOS` sin su compra** (ni en `COMPRAS` ni en la base): `pago_sin_compra`, en la lista de filas omitidas.
 - **Reporte:** cada compra suma `forma_pago: { modalidad, partes, total, cuadre }`.
-- **Escritura:** con `importar_compra_con_pagos`.
-- **Ruta y guard:** los mismos.
+- **Escritura:** con `importar_compra_con_pagos`. Ruta y guard, los mismos.
 
 ## 4. Pantallas
 
-### 4.1 Nueva compra (Registro › Nueva compra, los cuatro roles)
+### 4.1 Editor de la forma de pago (Nueva compra y modal del detalle, los cuatro roles)
 
-Una tarjeta nueva **«Forma de pago»**, después de «Líneas» y antes de guardar (el valor sale de las líneas).
+En Nueva compra es una tarjeta **«Forma de pago»** después de «Líneas» y antes de guardar (el valor sale de las líneas). En el detalle, el mismo componente dentro del `Modal` del kit (M6).
 
 | Elemento | Comportamiento |
 |---|---|
 | Recordatorio | Si el proveedor tiene `condiciones_pago`: «Condiciones del proveedor: …» en gris, como ayuda |
-| Modalidad | Cuatro opciones grandes (`opciones-grandes.tsx`): Adelanto · Contado · Crédito · Adelanto + crédito. Elegirla crea las filas vacías de sus tipos. Cambiarla con filas llenas pide confirmar |
-| «¿En cuántas cuotas?» | Con crédito, un contador de 1 a 24 que agrega o quita filas de crédito vacías. Con adelanto, otro igual («¿En cuántas partes el adelanto?»). Contado y adelanto solo: botón «+ Agregar parte» |
-| Cada fila | Tipo (fijo, o lista de adelanto/crédito en la modalidad combinada), **Fecha probable** (fecha), **Monto** (número; acepta «30%» y lo convierte con el valor de la compra, si se conoce) y Nota (plegada). Botón «Quitar» |
-| Pie de la tarjeta, fijo | «Valor de la compra: US$ 12,000.00 · Pagos: US$ 12,000.00 · Diferencia: 0.00», en verde si cuadra (±1.00) y en ámbar si no. Sin costo completo: «Valor sin calcular: N líneas sin costo». Botón «Completar con el saldo», que pone la diferencia en la fila con el foco |
-| Validaciones | Sin partes: «Indica la forma de pago.». Monto vacío, 0 o negativo: «El monto debe ser mayor que 0.». Fecha vacía o fuera de rango. Combinada sin una de sus dos partes: «Adelanto + crédito necesita al menos un adelanto y un crédito.». El foco va al error (decisión de UX 10) |
-| Avisos (no bloquean) | Los de §5.3, bajo cada fila |
+| Casilla «Pagos con IGV» | Arriba de las partes, con la ayuda «Marca si lo que le pagas al proveedor incluye el IGV (compras locales).». **Propuesta:** marcada si la moneda es PEN y desmarcada si es USD; la persona la ve y la puede cambiar. En una compra que ya tiene partes, muestra lo guardado. Si la moneda es PEN, la casilla está marcada y el proveedor tiene un país distinto de Perú, aviso en línea, sin bloquear: «El proveedor es de <país>: revisa si lleva IGV.» |
+| Modalidad | Cinco opciones grandes (`opciones-grandes.tsx`): Adelanto · Contado · Crédito · Adelanto + contado · Adelanto + crédito. Elegirla crea las filas vacías de sus tipos. Cambiarla con filas llenas pide confirmar |
+| «¿En cuántas cuotas?» | Con crédito, un contador de 1 a 24 que agrega o quita filas de crédito vacías. Con adelanto, otro igual («¿En cuántas partes el adelanto?»). Con contado: botón «+ Agregar parte» |
+| Cada fila | Tipo (fijo, o lista entre los dos tipos de la modalidad combinada), **Fecha probable** (fecha), **Monto** con un selector **«monto / %»** (M5) y Nota (plegada). Botón «Quitar». Con «%», la persona escribe el porcentaje y la fila muestra el monto calculado sobre el «Valor para pagar», redondeado a 2 decimales; **lo que se guarda es siempre el monto**. Sin valor calculable, «%» está deshabilitado con «Falta el costo de N líneas» |
+| Pie de la tarjeta, fijo | «Valor para pagar: S/ 9,440.00 · Pagos: S/ 9,440.00 · Diferencia: 0.00 (0.0 %)», en verde si cuadra (±1.00) y en ámbar si no, **sin bloquear**. Debajo, en gris: «Costo vigente S/ 8,000.00 + IGV 18 %» (o «sin IGV») (M3). Sin costo completo: «Valor sin calcular: N líneas sin costo». Botón «Completar con el saldo», que pone la diferencia en la fila con el foco |
+| Validaciones (bloquean el guardado) | Sin partes: «Indica la forma de pago.». Monto vacío, 0 o negativo: «El monto debe ser mayor que 0.». Fecha vacía o fuera de rango. Combinada sin uno de sus dos tipos: «Adelanto + crédito necesita al menos un adelanto y un crédito.» (o «Adelanto + contado…»). El foco va al error (decisión de UX 10) |
+| Avisos (no bloquean) | `pagos_no_cuadran` con la diferencia y el porcentaje, `costo_incompleto`, `pago_en_pasado` y, **[E2]**, los de fecha contra las llegadas (§5.3), bajo cada fila |
 | Celular (390 px) | Cada fila es una tarjeta apilada (tipo como `Badge`, fecha y monto a todo el ancho, objetivos de 44 px). El pie con la diferencia queda fijo abajo, encima del botón Guardar. Sin scroll horizontal |
 
-### 4.2 Detalle de la compra (los cuatro roles ven; editan según `puede`)
+### 4.2 Detalle de la compra (los cuatro roles ven; editan y marcan según `puede`)
 
 - **Tarjeta «Forma de pago»**, debajo de los datos de cabecera:
-  - modalidad en una línea («Crédito en 3 cuotas», «Adelanto + crédito: 1 + 2»);
-  - tabla con Parte · Tipo · Fecha probable · Monto · Estado (`Por pagar`, `Vencido` en ámbar, `Pagado el 12-ene-27` en verde);
-  - la línea del cuadre y los avisos.
+  - modalidad en una línea («Crédito en 3 cuotas», «Adelanto + contado: 1 + 1») y «Pagos con IGV: sí/no»;
+  - tabla con Parte · Tipo · Fecha probable · Monto · Estado (`Por pagar`, `Vencido` en ámbar, `Pagado el 12-ene-27` en verde, con quién lo marcó en la ayuda);
+  - la línea del cuadre («Valor para pagar … · Pagos … · Diferencia … (… %)», con el rótulo que la distingue del «Costo» de la cabecera) y los avisos.
 
   En el celular, la tabla pasa a tarjetas.
-- **Sin forma de pago:** `Alert` de aviso con «Esta compra no tiene forma de pago. Complétala para que cuente en Pagos comprometidos.» y el botón «Completar forma de pago», si se puede.
-- **[Editar forma de pago]** (`puede.editar_pagos`): abre un `Modal` con el mismo editor de §4.1. Las partes pagadas aparecen bloqueadas con «Pagada: desmárcala para cambiarla». Con OC emitida pide el motivo. En propuesta y aprobación no aparece, salvo para completar una heredada sin partes.
-- **[Marcar pagado]** por parte (`puede.marcar_pagado`): diálogo con la fecha real (por defecto hoy, no futura). **[Desmarcar]** pide el motivo. El comprador no ve ninguno de los dos.
+- **Sin forma de pago:** `Alert` de aviso con «Esta compra no tiene forma de pago. Complétala para que cuente en Pagos comprometidos.» y el botón «Completar forma de pago», si `puede.editar_pagos`. Si no está en negociación, explica cuándo frena: «Sin ella no se puede proponer» o «no se puede emitir la OC».
+- **[Editar forma de pago]** (`puede.editar_pagos`): abre el `Modal` con el editor de §4.1. Las partes pagadas aparecen bloqueadas con «Pagada: para cambiarla, que admin, planner o gerente la desmarquen». Con OC emitida pide el motivo. En propuesta y aprobación no aparece, salvo para completar una compra sin partes.
+- **[Marcar pagado]** por parte sin pagar (`puede.marcar_pagado`: los cuatro roles, compra con OC emitida, también cancelada después de la OC): diálogo con la fecha real (por defecto hoy, no futura).
+- **[Desmarcar]** por parte pagada (`puede.desmarcar_pagado`: admin, planner y gerente): diálogo que pide el motivo. El comprador no lo ve.
+- Un `409 pago_cambio` o `pagos_cambio` muestra «Alguien cambió la forma de pago mientras la mirabas» y recarga la tarjeta.
 - **Historial:** los cuatro eventos nuevos, con antes y después.
-- **Diálogo «Emitir OC»** (`dialogo-confirmar-compra.tsx`): resume la forma de pago y no deja confirmar sin partes o sin cuadre (muestra el `409` en el diálogo).
-- **Correo a SA** (`correo-sa.ts`): suma la tabla de forma de pago, porque SA aprueba también el compromiso de pago (decisión 582).
+- **Diálogo «Emitir OC»** (`dialogo-confirmar-compra.tsx`): resume la forma de pago (modalidad, partes, cuadre con su aviso si no cuadra) y no deja confirmar sin partes (muestra el `409 sin_forma_de_pago` en el diálogo, con «Completar forma de pago»). Un cuadre que no da es un aviso en ámbar, **no frena**.
+- **Diálogo «Cancelar compra»** (`dialogo-cancelar.tsx`, M12): si hay partes pagadas, avisa «Tiene N pagos marcados como pagados: quedan en el historial.». No bloquea.
+- **[E2] Correo a SA** (`correo-sa.ts`): suma la tabla de forma de pago, porque SA aprueba también el compromiso de pago; sin partes, dice «Sin forma de pago» (M14).
 
 ### 4.3 Registro de compras
 
-- Columna nueva **«Forma de pago»** (modalidad corta: «Crédito 3», «Adel. + créd. 1+2», «Contado»).
-- Chips:
-  - «Sin forma de pago», en tono de aviso;
-  - «Pagos no cuadran»;
-  - «Revisar fechas de pago», cuando hay avisos de fecha.
-- En «Más filtros», el filtro **Forma de pago**: todas · sin forma de pago · no cuadra · con avisos, en la URL `forma_pago`.
-- Las tarjetas del celular muestran la modalidad.
+- **E1:**
+  - chip **«Sin forma de pago»** en tono de aviso, en la fila de la tabla y en la tarjeta del celular;
+  - en «Más filtros», el filtro **Forma de pago**: todas · sin forma de pago, en la URL `forma_pago=sin`;
+  - una compra sin número de OC sigue mostrándose como hoy, y en las pantallas nuevas de esta ficha como «OC —» (M4).
+- **[E2]:**
+  - columna **«Forma de pago»** (modalidad corta: «Crédito 3», «Adel. + créd. 1+2», «Adel. + cont.», «Contado»), también en las tarjetas del celular;
+  - chips «Pagos no cuadran» y «Revisar fechas de pago»;
+  - el filtro suma no cuadra · con avisos.
 
 ### 4.4 Importar compras
 
-- **Plantilla:**
-  - hoja nueva **`PAGOS`** con `PROVEEDOR`, `REFERENCIA`, `TIPO`, `FECHA`, `MONTO`, `NOTA` y, solo en la carga inicial, `PAGADO_EL`;
-  - fila de ejemplo «Proveedor Norte · PO-2211 · ADELANTO · 2026-11-15 · 5700» y otra de crédito;
-  - `FECHA` con formato de fecha y `MONTO` numérico;
-  - `INSTRUCCIONES` suma una sección «Forma de pago» con las cuatro modalidades y una fila por columna.
-- **Lectura:** el importador lee la hoja de compras que se elija y, además, la hoja llamada `PAGOS` (sin distinguir mayúsculas), si existe. Sin esa hoja, avisa antes de previsualizar: «El libro no trae la hoja PAGOS: las compras nuevas se omitirán».
-- **Vista previa:**
-  - cada compra muestra su forma de pago, o la omisión con su motivo y la fila de `PAGOS`;
-  - las filas de `PAGOS` omitidas van en la misma tabla de filas omitidas, marcadas «Hoja PAGOS».
-  - Corregir pagos en pantalla queda fuera (§7): se corrige el archivo.
+- **E1:** la plantilla, la lectura y la vista previa no cambian. Después de aplicar, el resumen suma un bloque **«N compras quedaron sin forma de pago»** con una fila por compra (número, proveedor, referencia, etapa) y el enlace «Completar» a `/compras/registro?compra=<id>`, donde el detalle ofrece «Completar forma de pago». Si son cero, no aparece.
+- **[E2]:**
+  - **Plantilla:** hoja nueva **`PAGOS`** con `PROVEEDOR`, `REFERENCIA`, `CON_IGV`, `TIPO`, `FECHA`, `MONTO`, `NOTA` y `PAGADO_EL`; filas de ejemplo «Proveedor Norte · PO-2211 · NO · ADELANTO · 2026-11-15 · 5700» y otra de crédito; `FECHA` con formato de fecha y `MONTO` numérico; `INSTRUCCIONES` suma una sección «Forma de pago» con las cinco modalidades, una fila por columna y quién puede usar `PAGADO_EL`.
+  - **Lectura:** además de la hoja de compras elegida, la hoja `PAGOS` (sin distinguir mayúsculas), si existe. Sin esa hoja, las compras nuevas se importan sin forma de pago, como en la E1, y la vista previa lo dice antes de aplicar.
+  - **Vista previa:** cada compra muestra su forma de pago, o «se importará sin forma de pago» con los avisos de sus filas de `PAGOS`; las filas de `PAGOS` con aviso u omitidas van en la tabla de filas omitidas, marcadas «Hoja PAGOS». Corregir pagos en pantalla queda fuera (§7).
 
 ### 4.5 Hoja nueva «Pagos comprometidos» (`/compras/pagos`)
 
-**Menú:** Compras › «Pagos comprometidos», después de «Registro de compras», `ancho: "amplio"`, para los cuatro roles (`roles: TODOS` de la sección). Abre con `IntroPantalla` y la explicación plegable: qué cuenta, qué es firme, qué es vencido.
+**Menú:** Compras › «Pagos comprometidos», después de «Registro de compras», `ancho: "amplio"`, para los cuatro roles (`roles: TODOS` de la sección). Abre con `IntroPantalla` y la explicación plegable: qué cuenta, qué es firme, qué es vencido, que los montos son lo que se gira (con IGV en las compras locales).
 
 **Filtros** (`barra-filtros`, todos en la URL):
 - búsqueda (proveedor, compra u OC);
-- **Moneda** (USD · PEN · «Todo en soles (referencial)»);
+- **Moneda** (todas · PEN · USD); **[E2]** «Todo en soles (referencial)»;
 - **Tipo** (chips múltiples: Adelanto, Contado, Crédito);
 - **«Incluir compras sin OC emitida»** (interruptor, encendido por defecto, como el del Flujo y la 08o);
 - «Mis compras»;
 - «Incluir intercompany» (encendido);
 - **Ventana** (6, 12 o 18 meses desde el mes actual; por defecto 12);
-- «Mostrar pagados» (apagado).
+- **[E2]** «Mostrar pagados» (apagado).
 
 «Quitar filtros» conserva la búsqueda.
 
 **Moneda.** Nunca se suman montos de monedas distintas sin decirlo:
-- **por defecto**, un bloque por moneda (primero el de más monto), cada uno con sus KPIs y su cuadro;
-- **«Todo en soles (referencial)»** convierte el USD con el `tipo_cambio_usd` vigente de M15 y lo rotula «al TC teórico S/ 3.50 por US$ (versión N), referencial». Si no hay TC, la opción no aparece.
+- un bloque por moneda (primero el de más monto), cada uno con sus KPIs y su cuadro;
+- **[E2]** «Todo en soles (referencial)» convierte el USD con el `tipo_cambio_usd` vigente de M15 y lo rotula «al TC teórico S/ 3.50 por US$ (versión N), referencial». Si no hay TC, la opción no aparece.
 
 **KPIs** (por moneda):
-- **Vencido sin pagar**: fecha anterior a hoy y sin marca de pagado; en ámbar;
+- **Vencido sin marcar como pagado**: fecha anterior a hoy y sin marca; en ámbar;
 - **Este mes**: lo que falta pagar del mes actual, de hoy en adelante;
 - **Próximos 3 meses**;
 - **Total comprometido**: todo lo sin pagar.
@@ -372,34 +468,31 @@ Cada uno dice «de ellas N sin OC emitida», con la redacción de la decisión 5
 | Crédito | | | | | | |
 | **Total** | | | | | | |
 
-Debajo va el **detalle por proveedor**, con las mismas columnas. Cada proveedor se despliega en sus compras (`C-000202 · OC 4601`, o `C-000201 · sin OC emitida · en negociación`) y cada compra en sus partes (tipo, parte, fecha, monto, avisos, enlace a la compra y [Marcar pagado] para quien puede).
+Debajo va el **detalle por proveedor**, con las mismas columnas. Cada proveedor se despliega en sus compras (`C-000202 · OC 4601`, `C-000203 · OC —`, o `C-000201 · sin OC emitida · en negociación`), con «Registrada por» (M11), y cada compra en sus partes: tipo, parte, fecha, monto, avisos, enlace a la compra y [Marcar pagado] si `puede_marcar`.
 
+- **Marcar desde la hoja** (I3): usa la ruta de §3.4 con `esperado` de esa parte. La parte queda en la fila como «Pagado el …» hasta recargar, con [Desmarcar] si `puede_desmarcar`, y deja de sumar en KPIs y cuadro al instante. Un `409 pago_cambio` recarga la compra.
 - **Celdas:** el total; lo sin OC emitida va en el **tono claro del color del mes** (`--mes-N-claro` de la 08o) y entre paréntesis dentro de la celda: «12,000 (4,000 sin OC emitida)».
 - **Columna «Vencido»:** en ámbar.
-- **Pagados:** con «Mostrar pagados», las partes pagadas suman en el mes de su pago real en una fila aparte «Pagado», en gris y con ✓. No entran en los KPIs ni en «Total comprometido».
 - **Encabezado y primera columna fijos** (`DataTable` con `encabezadoFijo` y `pie`).
+- **[E2] Pagados** (I4): con «Mostrar pagados», una sola columna **«Pagado (últimos 12 meses)»** a la izquierda de «Vencido», en gris, y en el detalle cada parte pagada con su fecha y quién la marcó. No entran en los KPIs ni en «Total comprometido». *Por qué una sola columna:* la ventana empieza en el mes actual, así que los meses de pagos pasados no tienen columna; repartirlos en columnas propias mezclaría el pasado con lo comprometido. Las de compras canceladas llevan «Compra cancelada».
 
 **Aviso «Sin forma de pago»** (sobre el cuadro):
 
-> «N compras no tienen forma de pago y no están en este cuadro: X con OC emitida (US$ … y S/ …) y Y sin OC emitida.» [Ver en Registro]
+> «N compras no tienen forma de pago y no están en este cuadro: X con OC emitida (S/ … y US$ …, costo sin IGV) y Y sin OC emitida.» [Ver en Registro]
 
-El enlace abre Registro con `forma_pago=sin`. Si son cero, no aparece.
+El enlace abre Registro con `forma_pago=sin`. Si son cero, no aparece. Al publicar la E1 dirá 76.
 
 **Celular (390 px):**
 - los KPIs se apilan;
 - en lugar del cuadro, **una tarjeta por mes** (primero «Vencido»), con el total, el desglose por tipo y los proveedores ordenados por monto (hasta 5, con «+N»);
-- tocar un proveedor abre su detalle en una hoja inferior;
+- tocar un proveedor abre su detalle en una hoja inferior, con [Marcar pagado];
 - sin scroll horizontal.
 
 **Excel** (botón en la cabecera, los cuatro roles, generado en el navegador con SheetJS y `celdaSegura`):
-- hoja `PAGOS`, una fila por parte: proveedor, compra, OC, etapa, firme o sin OC emitida, tipo, parte, fecha probable, mes, monto, moneda, estado, pagado el, avisos;
-- hoja `POR_MES`, el cuadro por proveedor × mes de cada moneda;
-- hoja `SIN_FORMA_DE_PAGO`;
-- respeta los filtros y lo dice en la primera fila.
+- **E1:** hoja `PAGOS`, una fila por parte: proveedor, compra, OC («—» si no tiene), etapa, firme o sin OC emitida, tipo, parte, fecha probable, mes, monto, moneda, pagos con IGV, estado, registrada por, avisos. Respeta los filtros y lo dice en la primera fila;
+- **[E2]** hoja `POR_MES` (el cuadro por proveedor × mes de cada moneda), hoja `SIN_FORMA_DE_PAGO` y la columna «Pagado el» en `PAGOS` con «Mostrar pagados».
 
-**Lo que ve cada rol:**
-- **admin, planner y gerente de compras:** todo, más [Marcar pagado] y [Desmarcar];
-- **comprador:** todo en lectura, y abre en «Mis compras» si tiene GM asignados.
+**Lo que ve cada rol:** los cuatro ven todo y pueden marcar pagado en las compras con OC emitida. Solo admin, planner y gerente ven [Desmarcar]. El comprador abre en «Mis compras» si tiene GM asignados.
 
 ## 5. Reglas de negocio
 
@@ -407,111 +500,142 @@ El enlace abre Registro con `forma_pago=sin`. Si son cero, no aparece.
 
 - **`puedeEditarPagos(rol, compra, perfilId, tienePartes)`**:
   - cancelada: nadie;
-  - en propuesta o aprobación: solo si **no tiene partes**, y entonces quien podría editarla en negociación (gestores o el comprador dueño);
-  - en lo demás: `puedeEditarCompra` (gestores cualquiera; el comprador, solo su borrador).
-- **`puedeMarcarPagado(rol, compra)`**: `esPlanner(rol)` y compra `confirmada` o `recibida` (decisión 576).
+  - en propuesta o aprobación: solo si **no tiene partes**, y entonces quien podría editarla en negociación (gestores o el comprador que la creó);
+  - en lo demás: `puedeEditarCompra` (gestores cualquiera, con motivo si no es borrador; el comprador, solo su borrador). El comprador no cambia la forma de pago de una compra con OC emitida (§12.5).
+- **`puedeMarcarPagado(rol, compra)`**: cualquier rol activo y `etapa = 'oc_emitida'` (confirmada, recibida o cancelada después de la OC) (decisión 576).
+- **`puedeDesmarcarPagado(rol)`**: `esPlanner(rol)` (admin, planner y gerente de compras).
+- La base repite los tres: `guardar_pagos_compra` y `marcar_pago_compra` derivan el actor de `perfiles`, y `desmarcar_pago_compra` exige el rol de gestión (I7).
 - **Ver** montos y fechas: los cuatro roles, igual que los costos de las compras (decisión 578).
 
 ### 5.2 Valor, cuadre y modalidad (puros, en `src/lib/compras/pagos.ts`)
 
-- **Valor de la compra** = `Σ (unidades − unidades_canceladas) × costo_unitario` de las líneas activas, redondeado a 2 decimales. Se usan las unidades vigentes y no las originales: con saldo cerrado, al proveedor se le paga lo recibido. `valor_completo` = todas las líneas activas tienen costo.
-- **Cuadre:**
+- **Valor para pagar:** §2.6.
+- **Cuadre**, en este orden:
   - sin partes: `sin_forma_pago`;
   - sin líneas activas: `sin_lineas`;
   - con alguna línea sin costo: `sin_costo` (no se compara);
-  - si \|Σ montos − valor\| ≤ 1.00: `cuadra`;
-  - si no: `no_cuadra`.
-- **Dónde bloquea el cuadre:** al proponer, al emitir la OC, al guardar pagos con OC emitida y en la carga inicial. En los demás casos es un aviso: crear o editar un borrador, editar líneas (también con OC), cambiar la moneda.
+  - con la casilla marcada y sin `igv_pct` vigente: `sin_igv` (no se compara; hoy no pasa, M15 tiene la v1 y es de solo inserción);
+  - si \|Σ montos − valor para pagar\| ≤ 1.00: `cuadra`;
+  - si no: `no_cuadra`, con `diferencia` y `diferencia_pct`.
+- **El cuadre nunca bloquea** (§13.1): ni al crear, ni al guardar pagos (con o sin OC), ni al proponer, ni al emitir la OC, ni al importar, tampoco en la carga inicial. Siempre es un aviso con la diferencia y el porcentaje.
+- **El único bloqueo nuevo es `sin_forma_de_pago`**, al proponer y al emitir la OC.
 - **Modalidad:** derivada del conjunto de tipos (§2.1); `null` sin partes.
 
-### 5.3 Avisos de fecha (calculados al leer, nunca guardados)
+### 5.3 Avisos (calculados al leer, nunca guardados)
 
-Se calculan cada vez contra los meses de entrega **vigentes** de la compra. Por eso, si un embarque se mueve (fechas, reprogramar, Mover o partir), **las fechas de pago no cambian, pero el aviso aparece solo**. Llegada = meses de `compra_linea_entregas` de las líneas activas: primer mes `L1`, último `Ln`. Sin entregas no hay avisos de llegada.
+| Código | Cuándo | Texto | Entrega |
+|---|---|---|---|
+| `pago_en_pasado` | Sin pagar y `fecha < hoy` | Con OC emitida: «La fecha probable ya pasó: márcala como pagada o cámbiala.» Sin OC emitida: «La compra aún no tiene OC emitida y su pago del … ya pasó: cambia la fecha o avanza la compra.» | E1 |
+| `pagos_no_cuadran` | `cuadre = no_cuadra` | «Los pagos suman X y el valor para pagar es Y (con IGV 18 % / sin IGV): diferencia Z (P %).» | E1 |
+| `costo_incompleto` | `cuadre = sin_costo` | «N líneas sin costo: no se puede comprobar que los pagos cuadren.» | E1 |
+| `igv_no_disponible` | `cuadre = sin_igv` | «No hay IGV vigente en Parámetros teóricos: no se puede comprobar que los pagos cuadren.» | E1 |
+| `pago_antes_de_compra` | `fecha < fecha_compra` | «Es anterior a la fecha de la compra.» | E2 |
+| `adelanto_despues_de_llegada` | Adelanto con `fecha >` último día de `L1` | «Un adelanto se paga antes de que llegue la mercadería (llega en L1).» | E2 |
+| `contado_lejos_de_llegada` | Contado fuera de [1.º del mes anterior a `L1`, último día del mes siguiente a `Ln`] | «El contado se paga al recibir: la mercadería llega entre L1 y Ln.» | E2 |
+| `credito_lejos_de_llegada` | Crédito con `fecha >` último día de `Ln` + 180 días | «Queda a más de 180 días de la última llegada.» | E2 |
+| `adelanto_despues_de_credito` | Algún adelanto posterior a algún contado o crédito (M13) | «Hay un adelanto después de un pago de contado o de crédito.» | E2 |
 
-| Código | Cuándo | Texto |
-|---|---|---|
-| `pago_en_pasado` | Sin pagar y `fecha < hoy` | «La fecha probable ya pasó: márcala como pagada o cámbiala.» |
-| `pago_antes_de_compra` | `fecha < fecha_compra` | «Es anterior a la fecha de la compra.» |
-| `adelanto_despues_de_llegada` | Adelanto con `fecha >` último día de `L1` | «Un adelanto se paga antes de que llegue la mercadería (llega en L1).» |
-| `contado_lejos_de_llegada` | Contado fuera de [1.º del mes anterior a `L1`, último día del mes siguiente a `Ln`] | «El contado se paga al recibir: la mercadería llega entre L1 y Ln.» |
-| `credito_lejos_de_llegada` | Crédito con `fecha >` último día de `Ln` + 180 días | «Queda a más de 180 días de la última llegada.» |
-| `adelanto_despues_de_credito` | Algún adelanto posterior a algún crédito | «Hay un adelanto después de una cuota de crédito.» |
-| `sin_oc_pago_vencido` | Compra sin OC emitida con una parte vencida | «La compra aún no tiene OC emitida y su pago del … ya pasó: cámbialo o avanza la compra.» |
-| `pagos_no_cuadran` | `cuadre = no_cuadra` | «Los pagos suman X y la compra vale Y (diferencia Z).» |
-| `costo_incompleto` | `cuadre = sin_costo` | «N líneas sin costo: no se puede comprobar que los pagos cuadren.» |
+Los de fecha de la E2 se calculan cada vez contra los meses de entrega **vigentes** de la compra. Por eso, si un embarque se mueve (fechas, reprogramar, Mover o partir), **las fechas de pago no cambian, pero el aviso aparece solo**. Llegada = meses de `compra_linea_entregas` activas de las líneas activas: primer mes `L1`, último `Ln`. Sin entregas no hay avisos de llegada.
 
-*Descartado:* avisar de un crédito **antes** de la llegada. En las importaciones el crédito suele contarse desde el BL o el zarpe y vence antes de que la mercadería entre al stock, así que el aviso saldría casi siempre y dejaría de leerse. *Descartado también:* comparar con las fechas del embarque (zarpe, arribo). Exige leer asignaciones por compra y daría avisos distintos según la parte asignada; con los meses de entrega basta para el nivel de precisión de un aviso.
+*Descartado:* avisar de un crédito **antes** de la llegada (en importación el crédito suele contarse desde el BL o el zarpe, así que saldría casi siempre y dejaría de leerse), y comparar con las fechas del embarque (exige leer asignaciones por compra y daría avisos distintos según la parte asignada). *Unificado:* el `sin_oc_pago_vencido` de la versión anterior es ahora el texto de `pago_en_pasado` para compras sin OC emitida: era la misma condición con otra frase.
 
 ### 5.4 Reglas con su prueba vitest
 
 **Archivos:**
-- `tests/compras.pagos.reglas.test.ts` (puras): R-1 a R-12;
+- `tests/compras.pagos.reglas.test.ts` (puras): R-1 a R-12 y R-26;
 - `tests/compras.pagos.handlers.test.ts` (rutas con Supabase simulado): R-13 a R-18;
-- `tests/compras.pagos.importar.test.ts`: R-19 a R-21;
-- `tests/pagos.hoja.test.ts` (agregación): R-22 a R-26;
-- `tests/pagos.hoja.pantalla.test.ts`: R-27;
-- `tests/api.guards.*`: las tres rutas nuevas en sus listas.
+- `tests/compras.pagos.importar.test.ts`: R-19 (E1) y R-30 a R-33 (E2);
+- `tests/pagos.hoja.test.ts` (agregación): R-20 a R-24 (E1) y R-34 y R-35 (E2);
+- `tests/pagos.hoja.pantalla.test.ts` y `tests/compras.pagos.pantalla.test.ts`: R-25 y R-27 (E1) y R-36 (E2);
+- `tests/api.guards.*`: las cuatro rutas nuevas de la E1 en sus listas (`PUT …/pagos` y `POST …/pagado` en escrituras abiertas al comprador; `GET /api/compras/pagos` en lecturas; `POST …/desmarcar` fuera de las dos);
+- humo SQL de `datos` (§9): la parte de base de R-7, R-8 y R-13.
 
-**Datos comunes:** hoy `2026-12-18`.
-- `C-000201`: Proveedor Norte, USD, negociación, dueño C1; dos líneas de 500 u a US$ 12.00, valor 12,000.00; entregas en mar-2027.
-- `C-000202`: Taller Sur, PEN, OC 4601, confirmada, valor S/ 8,000.00; entregas en ene-2027.
-- `C-000203`: heredada, confirmada, sin partes.
+**Datos comunes:** hoy `2026-12-18`; IGV vigente 18 %.
+- `C-000201`: Proveedor Norte, USD, negociación, creada por C1; dos líneas de 500 u a US$ 12.00, costo vigente 12,000.00; sin IGV; entregas en mar-2027.
+- `C-000202`: Taller Sur, PEN, OC 4601, confirmada, costo vigente S/ 8,000.00; con IGV, valor para pagar S/ 9,440.00; entregas en ene-2027.
+- `C-000203`: confirmada, sin número de OC, sin partes.
 - `C-000204`: aprobación JPA, sin partes.
+- `C-000205`: importada por C1 en negociación, sin partes.
 
-| | Regla | Prueba |
-|---|---|---|
-| R-1 | **Modalidad derivada** | `{adelanto}` → `adelanto`; `{credito×3}` → `credito` con `partes.credito = 3`; `{adelanto, credito, credito}` → `adelanto_credito`; `{adelanto, contado}` → `modalidad_no_admitida`; `[]` → `null` |
-| R-2 | **Al menos una parte** | `crearCompraSchema` sin `pagos` o con `[]` falla con «Indica la forma de pago.»; con 25 partes falla |
-| R-3 | **Monto > 0 con dos decimales** | 0, −5 y 10.005 fallan; 0.01 pasa |
-| R-4 | **Orden estable** | Partes cargadas como `[crédito 30-abr, adelanto 15-ene, crédito 31-mar]` se leen `[adelanto 15-ene (1/1), crédito 31-mar (1/2), crédito 30-abr (2/2)]`; dos partes con la misma fecha se ordenan por tipo y después por `created_at` |
-| R-5 | **Cuadre** | `C-000201` con 3,600 + 8,400 → `cuadra`; con 3,600 + 8,399.50 → `cuadra` (dif. −0.50); con 3,600 + 8,000 → `no_cuadra` (dif. −400); con una línea sin costo → `sin_costo`; sin líneas activas → `sin_lineas`; con saldo cerrado de 200 u el valor baja a 9,600 |
-| R-6 | **Permisos de edición** | C1 edita los pagos de `C-000201`; C2 no (`solo_borrador_propio`). En `C-000204` (aprobación, sin partes) P y el dueño pueden completar; con partes ya guardadas, `en_aprobacion`. Una cancelada: nadie. En `C-000202`, P con motivo sí y C1 no |
-| R-7 | **Marcar pagado** | P marca el crédito de `C-000202` con fecha de hoy; con fecha futura, `fecha_invalida`; en `C-000201` (borrador), `sin_oc_emitida`; C1 recibe `403`; marcar dos veces, `ya_pagado`; desmarcar sin motivo, `motivo_requerido` |
-| R-8 | **Parte pagada inmutable** | Guardar `C-000202` cambiando el monto de una parte pagada, o sin ella, da `pago_pagado`; cambiar las otras partes, sí |
-| R-9 | **Proponer exige forma de pago** | Proponer una negociación sin partes → `sin_forma_de_pago`; con partes que no cuadran y costo completo → `pagos_no_cuadran` con el detalle; con `sin_costo` → pasa. `sin_lineas` sigue teniendo precedencia |
-| R-10 | **Emitir la OC exige forma de pago** | `C-000204` en Aprobación SA sin partes → `409 sin_forma_de_pago` sin llamar al RPC; completada y cuadrada → ok |
-| R-11 | **Avisos de fecha** | Para `C-000201` (llegada mar-2027): adelanto 15-abr-2027 → `adelanto_despues_de_llegada`; contado 10-may-2027 → `contado_lejos_de_llegada`; crédito 30-nov-2027 → `credito_lejos_de_llegada`; crédito 30-abr-2027 → ninguno; adelanto 01-dic-2026 sin pagar → `pago_en_pasado` y `sin_oc_pago_vencido` |
-| R-12 | **El embarque se mueve y el aviso sigue** | Mover las entregas de `C-000201` de mar-2027 a jun-2027 no cambia ninguna fecha de pago. Un contado del 20-mar-2027 pasa a tener `contado_lejos_de_llegada` |
-| R-13 | **Crear atómico** | `POST /api/compras` llama a `crear_compra_con_pagos` con `pagos` dentro de `p_compra`; si la RPC lanza `CP001`, responde el error y no queda compra (simulado) |
-| R-14 | **Editar no sube `revision`** | `PUT …/pagos` en `C-000202` sube `pagos_revision` y deja `revision` igual. La huella de contenido del embarque de `C-000202` (08f/08o) no cambia |
-| R-15 | **Concurrencia** | Dos `PUT` con el mismo `pagos_revision`: el segundo, `409 pagos_cambio` |
-| R-16 | **Motivo con OC** | `PUT` en `C-000202` sin motivo → `motivo_requerido`; con motivo → ok y evento `editar_pagos` con `antes`, `despues` y `motivo` |
-| R-17 | **Heredadas no rompen nada** | En `C-000203`: editar una línea, recibir, cerrar llegadas, reprogramar y Mover o partir responden igual que en `0.39.1`. `GET` la marca `sin_forma_pago` |
-| R-18 | **Moneda** | Cambiar la moneda de `C-000201` con partes devuelve `moneda_sin_conversion` con la frase de pagos, y las partes conservan sus cifras |
-| R-19 | **Importador, compra nueva** | Sin filas en `PAGOS` → `sin_forma_de_pago`; con `TIPO = CUOTA` → crédito; con `FECHA` inválida → `pagos_invalidos` con la fila; carga inicial que no cuadra → `pagos_no_cuadran`; importación normal que no cuadra → importa con aviso |
-| R-20 | **Importador, compra existente** | `C-000203` (sin partes) en el archivo, sin líneas nuevas y con `PAGOS` → `pagos_completados`, motivo «Importado de <archivo>»; una compra con partes iguales → nada; con partes distintas → `pagos_distintos` sin escribir |
-| R-21 | **Filas huérfanas** | Una fila de `PAGOS` cuya `(PROVEEDOR, REFERENCIA)` no está en `COMPRAS` ni en la base → `pago_sin_compra` |
-| R-22 | **Firme y sin OC emitida separados** | En la hoja, el crédito de `C-000202` es firme y las partes de `C-000201` son sin OC emitida. Con el interruptor apagado, `C-000201` desaparece de KPIs y cuadro |
-| R-23 | **Vencido** | Una parte sin pagar del 01-dic-2026 va a «Vencido» y no a dic-26; una del 20-dic-2026 va a dic-26 y suma en «Este mes»; una pagada no suma en ninguno |
-| R-24 | **Monedas** | USD y PEN no se suman; «Todo en soles» con TC 3.5 da `12,000 × 3.5 + 8,000`; sin TC, la opción no está |
-| R-25 | **Sin forma de pago** | `C-000203` no aparece en el cuadro y sí en `sin_forma_pago`, con su valor y `firme = true` |
-| R-26 | **Canceladas** | Una compra cancelada sin partes pagadas no aparece; con una pagada, solo con `pagados=1`, en «Pagado» y con «Compra cancelada» |
-| R-27 | **Pantalla** | `textoCelda` → «12,000 (4,000 sin OC emitida)»; `tarjetasMes` en el celular ordena «Vencido» primero; el Excel lleva las tres hojas y `celdaSegura` neutraliza un proveedor que empieza con `=` |
+| | Regla | Prueba | Entrega |
+|---|---|---|---|
+| R-1 | **Modalidad derivada** | `{adelanto}` → `adelanto`; `{credito×3}` → `credito` con `partes.credito = 3`; `{adelanto, contado}` → `adelanto_contado`; `{adelanto, credito, credito}` → `adelanto_credito`; `{contado, credito}` → `modalidad_no_admitida`; `[]` → `null` | E1 |
+| R-2 | **Al menos una parte al crear** | `crearCompraSchema` sin `pagos` o con `[]` falla con «Indica la forma de pago.»; sin `pagos_con_igv` falla; con 25 partes falla | E1 |
+| R-3 | **Monto > 0 con dos decimales** | 0, −5 y 10.005 fallan; 0.01 pasa | E1 |
+| R-4 | **Orden estable** | `[crédito 30-abr, adelanto 15-ene, crédito 31-mar]` se lee `[adelanto 15-ene (1/1), crédito 31-mar (1/2), crédito 30-abr (2/2)]`; dos partes con la misma fecha se ordenan por tipo y después por `created_at` | E1 |
+| R-5 | **Valor para pagar y cuadre (solo aviso)** | `C-000201` con 3,600 + 8,400 → `cuadra`; con 3,600 + 8,399.50 → `cuadra` (dif. −0.50); con 3,600 + 8,000 → `no_cuadra`, dif. −400, −3.3 %, aviso `pagos_no_cuadran`. `C-000202` con 9,440 → `cuadra`; con 8,000 → `no_cuadra` (dif. −1,440, −15.3 %); al desmarcar la casilla, 8,000 → `cuadra`. Con una línea sin costo → `sin_costo` y `costo_incompleto`; sin líneas activas → `sin_lineas`; con saldo cerrado de 200 u el costo vigente de `C-000201` baja a 9,600; sin IGV vigente y casilla marcada → `sin_igv` | E1 |
+| R-6 | **Permisos de edición** | C1 edita los pagos de `C-000201`; C2 no (`solo_borrador_propio`, también en la base con `restringido` ausente). En `C-000204` (aprobación, sin partes) P puede completar; con partes ya guardadas, `en_aprobacion`. Una cancelada: nadie. En `C-000202`, P con motivo sí y C1 no | E1 |
+| R-7 | **Marcar pagado** | C1 marca el crédito de `C-000202` (compra que no creó) con fecha de hoy: ok, `pagado_por_nombre` sale de `perfiles`. Con fecha futura, `fecha_invalida`; en `C-000201` (borrador), `sin_oc_emitida`; en una desestimada, `sin_oc_emitida`; en una cancelada después de la OC, ok; con `esperado.monto` distinto del guardado, `pago_cambio`; dos veces, `ya_pagado`. Un perfil inactivo, `sin_permiso` en la base | E1 |
+| R-8 | **Desmarcar** | C1 recibe `403` del guard; `desmarcar_pago_compra` llamada con el perfil de C1 aunque el cuerpo diga `admin` → `sin_permiso`; P sin motivo → `400`; P con motivo → ok y evento `desmarcar_pago` con el motivo; una parte sin pagar → `no_pagado` | E1 |
+| R-9 | **Parte pagada inmutable** | Guardar `C-000202` cambiando el monto de una parte pagada, o sin ella, da `pago_pagado`; cambiar las otras partes, sí. Una parte de entrada con `pagado_el` da `pagado_no_admitido` | E1 |
+| R-10 | **Proponer exige forma de pago y nada más** | Proponer `C-000205` sin partes → `409 sin_forma_de_pago`; con partes que no cuadran → **pasa** (con el aviso); `sin_lineas` sigue teniendo precedencia | E1 |
+| R-11 | **Emitir la OC exige forma de pago y nada más** | `C-000204` en Aprobación SA sin partes → `409 sin_forma_de_pago` sin llamar al RPC; completada sin cuadrar → ok; la vista previa trae `forma_pago` | E1 |
+| R-12 | **Avisos de la E1** | Un adelanto de `C-000201` del 01-dic-2026 sin pagar → `pago_en_pasado` con el texto de sin OC emitida; un crédito de `C-000202` del 10-dic-2026 → `pago_en_pasado` con el texto de OC emitida; marcado pagado, sin aviso | E1 |
+| R-13 | **Crear atómico** | `POST /api/compras` llama a `crear_compra_con_pagos` con `pagos` y `pagos_con_igv` dentro de `p_compra`; si la RPC lanza `CP001`, responde el error y no queda compra (simulado); el humo de `datos` lo comprueba en la base con `rollback` | E1 |
+| R-14 | **Editar o marcar no sube `revision`** | `PUT …/pagos` y marcar en `C-000202` suben `pagos_revision` y `updated_by_*` y dejan `revision` igual. La huella de validación del embarque de `C-000202` (08f/08o) **no cambia**. La huella del Flujo **sí cambia** (por `updated_at` y el evento nuevo): solo obliga a recalcular la caché, sin cambiar ninguna cifra (M2) | E1 |
+| R-15 | **Concurrencia** | Dos `PUT` con el mismo `pagos_revision`: el segundo, `409 pagos_cambio`. Un `PUT` con el `pagos_revision` de antes de que alguien marcara una parte: `pagos_cambio`. Dos personas marcan dos partes distintas de la misma compra: las dos pasan | E1 |
+| R-16 | **Motivo con OC** | `PUT` en `C-000202` sin motivo → `motivo_requerido`; con motivo → ok y evento `editar_pagos` con `antes`, `despues` y `motivo` | E1 |
+| R-17 | **Sin forma de pago no rompe nada** | En `C-000203`: editar una línea, recibir, cerrar llegadas, reprogramar, cancelar y Mover o partir responden igual que en `0.39.2`. `GET` la marca `sin_forma_pago` | E1 |
+| R-18 | **Moneda** | Cambiar la moneda de `C-000201` con partes devuelve `moneda_sin_conversion` con la frase de pagos, y las partes conservan sus cifras | E1 |
+| R-19 | **Importador de la E1** | Un archivo con una compra nueva la crea sin partes y el reporte la lista en `sin_forma_de_pago`; una carga inicial hace lo mismo con la confirmada; una compra existente con partes que recibe líneas nuevas no aparece en la lista | E1 |
+| R-20 | **Firme y sin OC emitida separados** | En la hoja, el crédito de `C-000202` es firme y las partes de `C-000201` son sin OC emitida. Con el interruptor apagado, `C-000201` desaparece de KPIs y cuadro | E1 |
+| R-21 | **Vencido** | Una parte sin pagar del 01-dic-2026 va a «Vencido» y no a dic-26; una del 20-dic-2026 va a dic-26 y suma en «Este mes»; una pagada no suma en ninguno | E1 |
+| R-22 | **Monedas** | USD y PEN van en bloques distintos y no se suman; el filtro de moneda deja uno solo | E1 |
+| R-23 | **Sin forma de pago** | `C-000203` no aparece en el cuadro y sí en `sin_forma_pago`, con su valor (costo sin IGV), `numero_oc` nulo y `firme = true` | E1 |
+| R-24 | **Canceladas y permisos en la hoja** | Una compra cancelada no aparece en la hoja básica. `puede_marcar` es verdadero para C1 en `C-000202` y falso en `C-000201`; `puede_desmarcar` es falso para C1 y verdadero para P | E1 |
+| R-25 | **Pantalla** | `textoCelda` → «12,000 (4,000 sin OC emitida)»; `tarjetasMes` en el celular ordena «Vencido» primero; `C-000203` se rotula «OC —»; el Excel lleva la hoja `PAGOS` con «Registrada por» y `celdaSegura` neutraliza un proveedor que empieza con `=` | E1 |
+| R-26 | **Casilla «Pagos con IGV»** | Cambiar solo la casilla de `C-000202` es `editar_pagos`, sube `pagos_revision` y la foto de antes y después difiere solo en `con_igv`. El editor la propone marcada en PEN y desmarcada en USD; con PEN, marcada y proveedor con país distinto de Perú, sale el aviso en línea | E1 |
+| R-27 | **Cancelar con pagos marcados** | El diálogo de cancelar de una compra con 2 partes pagadas dice «Tiene 2 pagos marcados como pagados»; cancelar no se bloquea y las partes quedan | E1 |
+| R-28 | **Avisos de fecha contra las llegadas** | Para `C-000201` (llegada mar-2027): adelanto 15-abr-2027 → `adelanto_despues_de_llegada`; contado 10-may-2027 → `contado_lejos_de_llegada`; crédito 30-nov-2027 → `credito_lejos_de_llegada`; crédito 30-abr-2027 → ninguno; adelanto posterior a un contado → `adelanto_despues_de_credito`; fecha anterior a la de la compra → `pago_antes_de_compra` | E2 |
+| R-29 | **El embarque se mueve y el aviso sigue** | Mover las entregas de `C-000201` de mar-2027 a jun-2027 no cambia ninguna fecha de pago. Un contado del 20-mar-2027 pasa a tener `contado_lejos_de_llegada` | E2 |
+| R-30 | **Hoja `PAGOS`, compra nueva** | Sin filas → sin forma de pago, en `sin_forma_de_pago`; `TIPO = CUOTA` → crédito; una `FECHA` inválida → la compra se importa sin pagos y la fila da `pago_invalido`; una modalidad `{contado, credito}` → sin pagos y `modalidad_no_admitida`; carga inicial que no cuadra → se importa con el aviso | E2 |
+| R-31 | **Hoja `PAGOS`, compra existente** | `C-000203` sin líneas nuevas y con `PAGOS` → `pagos_completados`, motivo «Importado de <archivo>»; con partes iguales → nada; distintas → `pagos_distintos` sin escribir | E2 |
+| R-32 | **Filas huérfanas** | Una fila de `PAGOS` sin su compra → `pago_sin_compra` | E2 |
+| R-33 | **`PAGADO_EL`** | P importa `C-000203` con una parte con `PAGADO_EL` → queda pagada, con P como quien la marcó; C1 con el mismo archivo → la compra no se toca y la fila da `pagado_no_admitido`; en una compra en negociación, también `pagado_no_admitido` | E2 |
+| R-34 | **Todo en soles** | Con TC 3.5 da `12,000 × 3.5 + 9,440`; sin TC, la opción no está | E2 |
+| R-35 | **Mostrar pagados** | Una parte pagada el 05-dic-2026 va a «Pagado (últimos 12 meses)» y no a los KPIs; una de una compra cancelada sale con «Compra cancelada»; una pagada hace 13 meses no viene | E2 |
+| R-36 | **Excel completo** | Lleva `PAGOS`, `POR_MES` y `SIN_FORMA_DE_PAGO`, con los filtros en la primera fila | E2 |
+| R-37 | **Correo a SA** | Con partes, lleva la tabla de forma de pago; sin partes, dice «Sin forma de pago» | E2 |
 
 ## 6. Criterios de aceptación / hito BK (los redacta `documentador` en el checklist)
 
-1. **Nueva compra (PC):** como C1, creo una compra de Proveedor Norte en USD con dos líneas con costo. Sin forma de pago, Guardar me lleva a «Indica la forma de pago.». Elijo «Adelanto + crédito», adelanto 30% (se convierte a monto), dos cuotas de crédito con fechas escritas a mano y «Completar con el saldo» en la última. El pie dice «Diferencia: 0.00». Guardo.
-2. **Nueva compra (celular, 390 px):** repito con «Crédito» en 3 cuotas. Las filas son tarjetas y la diferencia queda visible abajo, sin scroll horizontal.
-3. **Fechas desordenadas:** escribo las cuotas en desorden y el detalle las muestra ordenadas, como «Crédito 1 de 3», «2 de 3» y «3 de 3».
-4. **Avisos:** pongo un adelanto después del mes de llegada y veo el aviso sin que se bloquee el guardado. Muevo el embarque de la compra a un mes posterior: la fecha de pago no cambia y aparece «Revisar fechas de pago».
-5. **Proponer:** una compra heredada en negociación sin forma de pago no se deja proponer y dice por qué; la completo y ya se propone. Con pagos que no cuadran, tampoco.
-6. **En aprobación:** en una heredada en aprobación aparece «Completar forma de pago», y en una que ya tiene partes no aparece «Editar».
-7. **Emitir la OC:** el diálogo muestra la forma de pago; sin ella, no deja emitir.
+**E1 · `0.40.0 · Pagos` (sección BK):**
+
+1. **Nueva compra (PC):** como C1, creo una compra de Proveedor Norte en USD con dos líneas con costo. «Pagos con IGV» viene desmarcada. Sin forma de pago, Guardar me lleva a «Indica la forma de pago.». Elijo «Adelanto + crédito», adelanto con el selector en «%» y 30 (veo el monto calculado), dos cuotas de crédito con fechas escritas a mano y «Completar con el saldo» en la última. El pie dice «Diferencia: 0.00». Guardo.
+2. **Compra local con IGV:** creo una compra de Taller Sur en soles. La casilla viene marcada y el pie muestra el valor para pagar con IGV y, debajo, el costo vigente más el IGV. Escribo pagos que no cuadran: el pie se pone en ámbar con la diferencia y el porcentaje, y **guardo igual**.
+3. **Nueva compra (celular, 390 px):** repito con «Adelanto + contado». Las filas son tarjetas y la diferencia queda visible abajo, sin scroll horizontal.
+4. **Fechas desordenadas:** escribo las cuotas en desorden y el detalle las muestra ordenadas, como «Crédito 1 de 3», «2 de 3» y «3 de 3».
+5. **Proponer:** una compra sin forma de pago en negociación no se deja proponer y dice por qué; la completo y ya se propone. Una con pagos que no cuadran **sí** se propone, con el aviso a la vista.
+6. **En aprobación:** en una compra sin forma de pago en aprobación JPA aparece «Completar forma de pago»; en una que ya tiene partes no aparece «Editar».
+7. **Emitir la OC:** el diálogo muestra la forma de pago; sin ella, no deja emitir. Con pagos que no cuadran, avisa y deja emitir.
 8. **Con OC emitida:** como planner, cambio la fecha de una cuota de una compra confirmada. Me pide el motivo y el historial muestra antes y después. La validación del embarque de esa compra **sigue vigente**.
-9. **Marcar pagado:** como planner marco una parte pagada con la fecha de ayer y ya no la puedo editar sin desmarcarla (con motivo). Como comprador no veo ni [Marcar pagado] ni [Desmarcar].
-10. **Registro:** el chip «Sin forma de pago» lista las compras heredadas; el filtro viaja en la URL.
-11. **Importar:** descargo la plantilla y trae la hoja `PAGOS`. Un archivo con una compra sin filas en `PAGOS` la omite con «Sin forma de pago». Al reimportar una heredada con su forma de pago, se completa.
-12. **Pagos comprometidos (PC):** el menú muestra la hoja a los cuatro roles. Veo un bloque por moneda, con KPIs, «Vencido» en ámbar, el cuadro por tipo y mes y el detalle por proveedor. Lo sin OC emitida va en tono claro con «(N sin OC emitida)»; al apagar el interruptor, desaparece. «Todo en soles» dice el TC y que es referencial.
-13. **Pagos comprometidos (celular):** una tarjeta por mes, primero «Vencido»; tocar un proveedor abre su detalle.
-14. **Aviso de heredadas:** la hoja dice cuántas compras no tienen forma de pago y su valor, y el enlace abre Registro filtrado.
-15. **Excel:** descargo el Excel de la hoja con sus tres hojas y con los filtros aplicados.
+9. **Marcar pagado:** como comprador, en una compra con OC que no es mía, marco una parte pagada con la fecha de ayer. Ya no la puedo editar y no veo [Desmarcar]. En un borrador no veo [Marcar pagado].
+10. **Desmarcar:** como planner, desmarco esa parte con un motivo; el historial lo muestra.
+11. **Cancelar:** al cancelar una compra con OC con una parte pagada, el diálogo avisa «Tiene 1 pago marcado como pagado» y deja cancelar.
+12. **Registro:** el chip «Sin forma de pago» sale en las compras sin partes y el filtro viaja en la URL.
+13. **Importar:** importo un archivo de siempre con una compra nueva. Se importa y el resumen dice «1 compra quedó sin forma de pago» con el enlace «Completar», que abre su detalle.
+14. **Pagos comprometidos (PC):** el menú muestra la hoja a los cuatro roles. Veo un bloque por moneda, con KPIs, «Vencido» en ámbar, el cuadro por tipo y mes y el detalle por proveedor › compra › parte, con «OC —» en las compras sin número de OC y «Registrada por». Lo sin OC emitida va en tono claro con «(N sin OC emitida)»; al apagar el interruptor, desaparece. Marco una parte desde la hoja y deja de sumar. El aviso dice cuántas compras no tienen forma de pago y su valor, y el enlace abre Registro filtrado.
+15. **Pagos comprometidos (celular) y Excel:** una tarjeta por mes, primero «Vencido»; tocar un proveedor abre su detalle. El Excel trae la hoja `PAGOS` con los filtros aplicados.
 16. Pasan `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build`. `seguridad`, sin críticos ni altos; `pruebas`, en VERDE. El pie del menú dice `0.40.0 · Pagos`.
+
+**E2 · `0.40.1 · Pagos` (sección BK, segunda parte):**
+
+17. **Avisos de fecha:** pongo un adelanto después del mes de llegada y veo el aviso sin que se bloquee el guardado. Muevo el embarque de la compra a un mes posterior: la fecha de pago no cambia y aparece «Revisar fechas de pago» en Registro.
+18. **Plantilla:** descargo la plantilla y trae la hoja `PAGOS` con `CON_IGV` y la guía de las cinco modalidades.
+19. **Importar con `PAGOS`:** una compra con sus filas de `PAGOS` queda con su forma de pago; una con una fila mala se importa sin pagos y la fila dice por qué; al reimportar una compra sin forma de pago con su hoja `PAGOS`, se completa.
+20. **`PAGADO_EL`:** como planner, cargo las partes ya pagadas de una compra con OC y quedan pagadas; como comprador, el mismo archivo da el aviso y no las marca.
+21. **Todo en soles:** dice el TC y que es referencial.
+22. **Mostrar pagados:** aparece la columna «Pagado (últimos 12 meses)» y las partes pagadas en el detalle, sin tocar los KPIs.
+23. **Excel y correo:** el Excel trae sus tres hojas; el correo a SA lleva la forma de pago, o «Sin forma de pago».
+24. Pasan lint, tipos, vitest y build; `seguridad` sin críticos ni altos; `pruebas` en VERDE. El pie dice `0.40.1 · Pagos`.
 
 ## 7. Fuera de alcance
 
+- **Corregir la moneda o el costo de las 37 compras de proveedores de EE. UU. que hoy están en PEN.** Es una tarea de datos aparte, que decide Javier (§13.3). La 08p no toca ningún dato.
 - **Pagos reales y conciliación:** monto pagado distinto del comprometido, pagos parciales de una parte, comprobantes, facturas, retenciones o detracciones. «Pagado» es una marca con fecha, todo o nada (decisión 576).
 - **Otra moneda por parte** y diferencia de cambio. El TC de la hoja es el teórico de M15 y solo sirve de referencia.
 - **Calcular fechas** desde hitos (zarpe + 60 días) o mover fechas con el embarque. Javier lo descartó; solo hay avisos.
+- **Derivar el IGV del país del proveedor.** La casilla es por compra (§13.1); el país solo da un aviso en el editor.
 - **Corregir pagos en la vista previa del importador** (un corrector al estilo de la 08n): se corrige el archivo.
 - **Marcar pagado en lote** desde la hoja.
 - **Ingresos** (venta) y saldo de caja: la hoja es solo de egresos comprometidos a proveedores.
@@ -525,87 +649,89 @@ Se calculan cada vez contra los meses de entrega **vigentes** de la compra. Por 
 
 | Caso | Comportamiento |
 |---|---|
-| Pago con fecha en el pasado | Se acepta con el aviso `pago_en_pasado`. En la hoja va a «Vencido» hasta que alguien lo marque pagado o cambie la fecha. En la carga inicial, `PAGADO_EL` lo registra pagado al importar (solo el admin) |
-| Fechas desordenadas | Se aceptan en cualquier orden y se leen ordenadas (R-4). Un adelanto posterior a un crédito da aviso, no error |
+| Pago con fecha en el pasado | Se acepta con el aviso `pago_en_pasado`. En la hoja va a «Vencido» hasta que alguien lo marque pagado o cambie la fecha. **[E2]** En la carga por archivo, `PAGADO_EL` lo registra pagado (solo gestores, solo con OC emitida) |
+| Fechas desordenadas | Se aceptan en cualquier orden y se leen ordenadas (R-4). **[E2]** Un adelanto posterior a un contado o crédito da aviso, no error |
 | Monto 0 o negativo | `400` en zod y `check (monto > 0)` en la base |
-| Dos partes iguales (mismo tipo, fecha y monto) | Se aceptan: pueden ser dos facturas |
-| Compra anulada (desestimada o cancelada con OC) | Sus partes quedan como historial, no se editan y salen de la hoja. Las ya pagadas se ven solo con «Mostrar pagados», con «Compra cancelada». Cancelar no se bloquea por tener partes pagadas; el diálogo avisa «Tiene N pagos marcados como pagados» |
-| Recibida con saldo cerrado | El valor baja (unidades − canceladas) y, si las partes exceden, sale `pagos_no_cuadran`. No bloquea: ya tiene OC |
-| Borrador sin líneas (se quitaron todas) | Conserva sus partes; `cuadre = sin_lineas` y sin avisos de llegada. Sigue en la hoja, sin OC emitida. Proponer ya respondía `sin_lineas` |
-| Líneas sin costo | `sin_costo`: no se compara ni bloquea, y sale el aviso `costo_incompleto`. Exigir costo para emitir la OC queda fuera (pregunta 5) |
-| Editar unidades o costo después de fijar los pagos | Se permite (también con OC y motivo). Si deja de cuadrar, sale el aviso y el chip; con OC, el siguiente guardado de pagos debe cuadrar |
-| Cambiar la moneda de la compra | Las partes conservan las cifras y sale el aviso `moneda_sin_conversion` (R-18) |
-| Mover o partir (08m), reprogramar, cambiar fechas del embarque | No tocan los pagos; los avisos se recalculan (R-12) |
-| Compra intercompany | Igual que las demás (pregunta 4). La hoja permite excluirlas |
-| Ventana de despliegue (migración aplicada, código viejo) | El código viejo crea compras sin partes, que quedan como heredadas. Inocuo |
+| Dos partes iguales (mismo tipo, fecha y monto) | Se aceptan: pueden ser dos facturas. Marcar una no confunde a la otra: la ruta va por `pagoId` y `esperado` |
+| Pagos que no cuadran | Se guarda, se propone, se emite y se importa igual, siempre con el aviso, la diferencia y el porcentaje |
+| Compra anulada (desestimada o cancelada con OC) | Sus partes quedan como historial y no se editan. En una cancelada después de la OC se puede seguir marcando y desmarcando (un pago hecho antes de cancelar). La hoja básica no la muestra; **[E2]** sus pagadas salen con «Mostrar pagados». Cancelar no se bloquea por tener partes pagadas; el diálogo avisa |
+| Recibida con saldo cerrado | El valor para pagar baja (unidades − canceladas) y, si las partes exceden, sale `pagos_no_cuadran`. No bloquea |
+| Borrador sin líneas (se quitaron todas) | Conserva sus partes; `cuadre = sin_lineas`. Sigue en la hoja, sin OC emitida. Proponer ya respondía `sin_lineas` |
+| Líneas sin costo | `sin_costo`: no se compara y sale `costo_incompleto`. Exigir costo para emitir la OC queda fuera (§12.5). Hoy hay 0 líneas sin costo |
+| Editar unidades o costo después de fijar los pagos | Se permite (también con OC y motivo). Si deja de cuadrar, sale el aviso |
+| Cambiar la moneda de la compra | Las partes conservan las cifras y sale el aviso `moneda_sin_conversion` (R-18). La casilla del IGV no cambia sola: el editor la muestra al volver a abrirlo |
+| Compra local de un proveedor sin país | La casilla se propone por la moneda; la persona decide |
+| Compra con OC sin número de OC (44 hoy) | Se rotula «OC —» en la hoja y el Excel; se puede marcar igual (lo que cuenta es la etapa) |
+| Mover o partir (08m), reprogramar, cambiar fechas del embarque | No tocan los pagos; **[E2]** los avisos se recalculan (R-29) |
+| Compra intercompany | Igual que las demás (§12.5). La hoja permite excluirlas. Hoy hay 0 |
+| Ventana de despliegue (migración aplicada, código viejo) | El código viejo crea compras sin partes, que quedan «Sin forma de pago». Inocuo |
 
 ### 8.2 Riesgos
 
 | # | Riesgo | Mitigación |
 |---|---|---|
-| 1 | Las heredadas en negociación y aprobación se frenan al proponer o al emitir | El aviso y el botón «Completar» en el detalle. La excepción de aprobación evita devolverlas a negociación. `datos` cuenta en la T0 cuántas hay por etapa, para que Javier sepa el tamaño |
-| 2 | El flujo de caja parece completo sin estarlo (heredadas confirmadas sin partes) | Aviso fijo en la hoja con cantidad y valor, y en el Excel la hoja `SIN_FORMA_DE_PAGO` |
-| 3 | «Vencido sin pagar» se infla porque nadie marca los pagos | El rótulo dice «sin marcar como pagado», no «deuda». Marcar es de admin, planner y gerente. Si después del hito no se usa, se puede dejar la hoja solo con lo futuro |
-| 4 | Sumar USD y PEN por error | Bloques separados por defecto; la conversión solo con la opción explícita y rotulada como referencial |
-| 5 | Cuadre imposible por costos que faltan | `sin_costo` no bloquea; el aviso lo hace visible |
-| 6 | Un cambio futuro de firma de `crear_compra` o `importar_compra` rompe los envoltorios | Llaman por nombre con `(jsonb, jsonb)`. `scripts/humo-0035.sql` (o su sucesor) verifica que existan; una prueba de `datos` lo deja escrito |
-| 7 | La hoja lee todas las compras no canceladas con líneas | T0 mide el volumen. La lectura reutiliza las consultas del Registro sin recepciones. Por encima de 2 MB, `?desde=` |
-| 8 | Exposición de montos al comprador | Hoy ya ve costos y totales de todas las compras; la hoja no agrega datos que no vea (decisión 578). Si Javier lo quiere restringir, es un cambio de guard (pregunta 3) |
-| 9 | Carrera entre proponer o emitir y una edición de pagos | El cuadre se comprueba en TS antes del RPC, como `sin_oc_vencido`. En propuesta y aprobación la base rechaza editar partes ya guardadas, así que la ventana se reduce a la última edición en negociación |
+| 1 | Los 10 borradores de hoy (6 en negociación y 4 en aprobación JPA) se frenan al proponer o al emitir | El aviso y el botón «Completar» en el detalle. La excepción de aprobación evita devolverlas a negociación |
+| 2 | El flujo de caja parece completo sin estarlo: al publicar, las 66 compras con OC no tienen forma de pago | Aviso fijo en la hoja con cantidad y valor. **[E2]** la hoja `PAGOS` del importador, con `PAGADO_EL`, permite cargarlas de una vez; y la hoja `SIN_FORMA_DE_PAGO` del Excel |
+| 3 | «Vencido» se infla porque nadie marca los pagos | El rótulo dice «sin marcar como pagado», no «deuda». Marcar lo pueden los cuatro roles. Si después del hito no se usa, se puede dejar la hoja solo con lo futuro |
+| 4 | Sumar USD y PEN por error | Bloques separados; **[E2]** la conversión solo con la opción explícita y rotulada como referencial |
+| 5 | La casilla del IGV queda mal (por ejemplo, propuesta marcada en una compra en PEN de un proveedor del exterior) y el cuadre avisa de más | Se propone por la moneda y siempre está a la vista; el aviso por país en el editor; el cuadre no bloquea, así que el costo de un error es un aviso, no una compra frenada |
+| 6 | Un cambio futuro de firma de `crear_compra` o `importar_compra` rompe los envoltorios | Llaman por nombre con `(jsonb, jsonb)`. El humo de `datos` verifica que existan y que el envoltorio deshaga la compra si los pagos fallan |
+| 7 | Un comprador desmarca o edita lo que no debe por una vía lateral | Guard por ruta (`requirePlanner` en desmarcar), permisos puros y **la base repite cada control leyendo el rol de `perfiles`** (§5.1). Lo revisa `seguridad` |
+| 8 | Exposición de montos al comprador | Hoy ya ve costos y totales de todas las compras; la hoja no agrega datos que no vea (decisión 578) |
+| 9 | Carrera entre proponer o emitir y una edición de pagos | Solo bloquea `sin_forma_de_pago`, y una compra con partes **no puede volver a cero** (`compra_escribir_pagos` exige al menos una). Lo que se comprueba en TS no puede cambiar de verdadero a falso por una edición en paralelo |
+| 10 | **Las 37 compras de proveedores de EE. UU. que hoy están en PEN se ven en soles** en la hoja, en los KPIs y en el bloque PEN, aunque se les paga en dólares | **Hasta que Javier decida corregirlas, esas compras se ven en soles en la hoja.** La corrección (moneda o costo) es una tarea de datos aparte, fuera de la 08p. Mientras tanto, al completar su forma de pago, el editor propone «Pagos con IGV» marcada (son PEN) y avisa por el país del proveedor |
+| 11 | La huella del Flujo cambia con cada edición o marca de pagos (por `updated_at` y el evento) | Solo obliga a recalcular la caché del Flujo; ninguna cifra cambia (R-14). Con el volumen de la T0, el costo es despreciable |
 
 ## 9. Inventario por agente
 
-**T0 · `datos`** (opus, solo lectura en `vector-two`). Mide:
-- compras no canceladas por estado, etapa y moneda;
-- cuántas tienen alguna línea activa sin costo;
-- borradores sin líneas activas;
-- compras intercompany;
-- reparto del valor por moneda.
+**T0 · `datos`** (opus, solo lectura en `vector-two`): **hecha** el 2026-12-20; sus cifras están en §0.2.
 
-Las cifras van a la cabecera de la ficha y a §8.
+### 9.1 E1 · `0.40.0 · Pagos`
 
 **T1 · `datos`:** `supabase/migrations/0065_forma_de_pago.sql` (marcador `08P1`, idempotente, sin `DROP`). Lleva:
-- `compra_pagos` con sus índices, trigger, RLS y privilegios;
-- `compras.pagos_revision`;
-- las seis funciones de §2.4, con `revoke`, `grant` y `comment on`.
+- `compra_pagos` con sus dos índices, trigger, RLS y privilegios, sin `activo`;
+- `compras.pagos_revision` y `compras.pagos_con_igv`, con restricciones en línea en `add column if not exists`, sin `do $$`;
+- las seis funciones de §2.4, con `revoke`, `grant` y `comment on`;
+- al final, el `insert` en `migraciones_aplicadas` (M8).
 
 Además:
-- humo: que existan las funciones y que `crear_compra_con_pagos` deshaga la compra si los pagos fallan (en una transacción con `rollback`);
+- humo: que existan las funciones; que `crear_compra_con_pagos` deshaga la compra si los pagos fallan; que `desmarcar_pago_compra` rechace un perfil comprador aunque el actor diga otra cosa; que `marcar_pago_compra` rechace un perfil inactivo y un `esperado` distinto (todo en una transacción con `rollback`);
 - tipos regenerados en `database.types.ts`;
 - se aplica con el MCP a `vector-two` antes del código.
 
 **T2 · `backend`** (opus):
-- `tipos.ts`: `TIPOS_PAGO`, `MODALIDADES_PAGO`, límites y las acciones de evento;
-- `tipos-api.ts`: `PagoApi`, `FormaPagoApi`, `PagoHojaApi`, los códigos de error y los mensajes;
-- `esquemas.ts`: `parteSchema`, `partesSchema`, `guardarPagosSchema`, `marcarPagoSchema`, `filaPagoImportacionSchema`, `crearCompraSchema` e `importarComprasSchema`;
-- `src/lib/compras/pagos.ts` (puro): modalidad, valor, cuadre, avisos, orden y resumen de evento;
-- `permisos.ts`: `puedeEditarPagos`, `puedeMarcarPagado` y `puede`;
-- `etapas.ts` y `captura.ts`: las condiciones de proponer y emitir;
-- `servicio.ts`: lectura de partes en detalle, lista y filtro; crear con pagos; guardar y marcar;
-- `importar.ts` y `correcciones-importar.ts`: hoja `PAGOS`, clasificación y omisiones;
-- `correo-sa.ts`: el bloque de forma de pago;
-- `src/lib/pagos/servicio.ts`: la lectura de la hoja;
+- `tipos.ts`: `TIPOS_PAGO`, `MODALIDADES_PAGO` (cinco), límites y las acciones de evento;
+- `tipos-api.ts`: `PagoApi`, `FormaPagoApi`, `PagoHojaApi`, los códigos de error y de aviso y sus mensajes;
+- `esquemas.ts`: `parteSchema`, `partesSchema`, `formaPagoSchema`, `guardarPagosSchema`, `marcarPagoSchema`, `desmarcarPagoSchema` y `crearCompraSchema`;
+- `src/lib/compras/pagos.ts` (puro): modalidad, costo vigente, valor para pagar, cuadre, avisos de la E1, orden y resumen de evento;
+- `permisos.ts`: `puedeEditarPagos`, `puedeMarcarPagado`, `puedeDesmarcarPagado` y `puede`;
+- `etapas.ts` y la ruta de confirmar: `sin_forma_de_pago` al proponer y al emitir; la vista previa de emitir con la forma de pago;
+- `servicio.ts`: lectura de partes e IGV en detalle, lista y filtro `forma_pago=sin`; crear con pagos; guardar, marcar y desmarcar;
+- `importar.ts`: la lista `sin_forma_de_pago` del reporte;
+- `src/lib/pagos/servicio.ts`: la lectura de la hoja con `puede_marcar` y `puede_desmarcar`;
 - rutas nuevas:
   - `src/app/api/compras/[id]/pagos/route.ts` (PUT);
   - `src/app/api/compras/[id]/pagos/[pagoId]/pagado/route.ts` (POST);
+  - `src/app/api/compras/[id]/pagos/[pagoId]/desmarcar/route.ts` (POST);
   - `src/app/api/compras/pagos/route.ts` (GET);
 - listas de `tests/api.guards.analizador.ts`;
-- pruebas: R-1 a R-21.
+- pruebas: R-1 a R-19 y R-26 (la parte de pantalla de R-26, con `frontend`).
 
 **T3 · `frontend`** (opus, en paralelo sobre los tipos de T2):
-- `editor-pagos.tsx` (nuevo; compartido por Nueva compra y el modal del detalle) y `vista-pagos.ts` (puro);
-- `nueva-compra.tsx`, `detalle-compra.tsx` y `dialogo-confirmar-compra.tsx`;
-- `lista-compras.tsx` y `barra-filtros-compras.tsx`;
-- `plantilla-compras.ts`, `guia-importar.ts`, `use-importar-compras.ts` e `importar-compras.tsx` (lectura de la hoja `PAGOS` y vista previa);
-- `src/app/(app)/compras/pagos/` (página, `loading.tsx`, filtros, KPIs, cuadro, tarjetas del celular);
-- `src/lib/pagos/vista.ts` (agregación pura) y `src/lib/pagos/excel.ts`;
+- `editor-pagos.tsx` (nuevo; compartido por Nueva compra y el `Modal` del detalle, con la casilla del IGV y el selector «monto / %») y `vista-pagos.ts` (puro);
+- `nueva-compra.tsx`, `detalle-compra.tsx` (tarjeta, marcar, desmarcar), `dialogo-confirmar-compra.tsx` y `dialogo-cancelar.tsx` (aviso de pagos marcados, M12);
+- `lista-compras.tsx` y `barra-filtros-compras.tsx` (chip y filtro «Sin forma de pago»);
+- `importar-compras.tsx` (bloque de compras sin forma de pago con enlaces);
+- `src/app/(app)/compras/pagos/` (página, `loading.tsx`, filtros, KPIs, cuadro, detalle con marcar, tarjetas del celular);
+- `src/lib/pagos/vista.ts` (agregación pura) y `src/lib/pagos/excel.ts` (hoja `PAGOS`);
 - entrada en `src/lib/nav.ts`;
-- prueba R-22 a R-27; 390 px sin scroll horizontal.
+- pruebas R-20 a R-25 y R-27, y la parte de pantalla de R-26; 390 px sin scroll horizontal.
 
 **T4 · `qa`.**
 
 **T5 · `seguridad`** (sonnet). Revisa:
-- que el comprador no pueda marcar pagado ni editar pagos ajenos o de compras con OC por ninguna vía (ruta, importador o envoltorio);
+- que el comprador no pueda desmarcar por ninguna vía (ruta o función), ni editar pagos ajenos o de compras con OC;
+- que marcar y desmarcar lean el rol y el nombre de `perfiles` y no del cuerpo;
 - `celdaSegura` en el Excel;
 - que los envoltorios no amplíen privilegios.
 
@@ -613,66 +739,74 @@ Además:
 
 **T7 · `documentador`:**
 - checklist BK y CHANGELOG;
-- decisiones 570 a 584;
-- `docs/PLAN.md` (tabla de §4 y registro de migraciones con la `0065`);
+- decisiones 570 a 584 en `docs/DECISIONES.md`;
+- `docs/PLAN.md` (tabla de §4 con `compra_pagos` y las dos columnas, registro de migraciones con la `0065`);
 - nota de una línea en 08g, 08h y 08n;
 - `APP_VERSION = "0.40.0 · Pagos"`.
 
-## 10. Decisiones (provisionales, 570 a 584; Javier puede vetar cualquiera)
+### 9.2 E2 · `0.40.1 · Pagos`
 
-- **570 · La forma de pago es una lista de partes con tipo, fecha probable y monto; la modalidad se deriva.** Los tipos son adelanto (antes de la llegada), contado (al recibir o facturar) y crédito (después). Se admiten las cuatro modalidades de Javier: adelanto, contado, crédito y adelanto + crédito, con una o más partes de cada tipo. Ampliar la lista no pide migración. *Descartado:* columnas fijas de modalidad y cuotas en `compras`, y guardar la modalidad aparte (podría contradecir a las partes).
-- **571 · Obligatoria desde el borrador; las heredadas quedan «Sin forma de pago» sin inventar datos.** Todas las vías de alta exigen al menos una parte: formulario, importador normal y carga inicial. Una compra sin partes es heredada; se le exige completarla **al proponer** y **al emitir la OC**, y en propuesta o aprobación se puede completar aunque el contenido esté congelado. Las confirmadas sin partes no se bloquean: la hoja las muestra aparte. *Descartado:* bloquear cualquier edición de una heredada (rompe flujos que funcionan) y una fecha de corte (la ausencia de partes basta).
-- **572 · Montos en la moneda de la compra y cuadre de ±1.00 contra el valor vigente.** El valor es Σ (unidades − canceladas) × costo de las líneas activas. El cuadre bloquea al proponer, al emitir la OC, al guardar pagos con OC emitida y en la carga inicial; en lo demás es un aviso. Sin costo completo no se compara. La pantalla ofrece «Completar con el saldo» y acepta porcentajes. *Descartado:* tolerancia porcentual (con montos grandes deja pasar diferencias reales) y exigir cuadre en el borrador (en negociación los costos cambian).
-- **573 · Fechas a mano que nunca se mueven solas; avisos calculados al leer contra los meses de entrega.** Hay siete avisos de fecha y dos de cuadre (§5.3). Mover un embarque cambia los avisos, no las fechas. *Descartado:* avisar de un crédito anterior a la llegada (en importación es lo normal) y comparar con los hitos del embarque.
-- **574 · Concurrencia propia: `compras.pagos_revision`.** Editar o marcar pagos no sube `revision`, así que no desactualiza la validación de embarques (huella de 08f/08o) ni choca con quien edita líneas. Es el mismo criterio que la OC (08b-1b) y las fotos (88).
-- **575 · Quién edita y cómo se audita.** Editan las mismas personas que la cabecera (`puedeEditarCompra`, 237). La compra está congelada en propuesta y aprobación salvo para completar una heredada, y con OC emitida hace falta motivo. Cada cambio deja en `compra_eventos` `definir_pagos`, `editar_pagos`, `marcar_pago` o `desmarcar_pago`, con la foto de antes y la de después.
-- **576 · Marcar pagado, mínimo.** Lo hacen admin, planner y gerente de compras, solo en compras con OC emitida. Lleva la fecha real (no futura) y es todo o nada por parte. Una parte pagada no se cambia ni se quita, y desmarcarla pide motivo. Sin esta marca la hoja no puede separar lo vencido sin pagar de lo futuro.
-- **577 · Hoja «Pagos comprometidos» en `/compras/pagos`.**
-  - Cuadro por tipo y mes y detalle por proveedor › compra › parte.
-  - Columna «Vencido» y «Más adelante».
-  - Firme vs sin OC emitida con el criterio y el tono claro de la 08o (560, 561), con el interruptor encendido por defecto.
-  - Un bloque por moneda y la opción «Todo en soles» con el TC teórico vigente de M15, rotulada como referencial (267).
-  - Aviso de las compras sin forma de pago, Excel de tres hojas y tarjetas por mes en el celular.
-- **578 · Quién ve montos y fechas de pago: los cuatro roles**, igual que los costos y totales de las compras hoy (`GET /api/compras` con `requireUser`). El Excel de la hoja también es de los cuatro: la 510 solo restringe el directorio de Proveedores, por sus contactos, y esta hoja no los lleva.
-- **579 · Importador: hoja `PAGOS`, una fila por parte, con la clave `(PROVEEDOR, REFERENCIA)`.**
-  - Una compra nueva sin partes se omite.
-  - Reimportar completa una heredada sin partes y avisa `pagos_distintos` si no coinciden.
-  - `PAGADO_EL` solo en la carga inicial.
-  - *Descartado:* una columna `PAGOS` con texto compacto en cada fila de `COMPRAS`, porque obliga a escribir fechas y montos dentro de una celda de texto, el problema que la 08n acaba de resolver con `ENTREGAS`.
+**T1 · `datos`:** migración siguiente libre (marcador `08P2`) con `importar_compra_con_pagos`, su humo (incluido `PAGADO_EL` rechazado para un perfil comprador) y su fila en `migraciones_aplicadas`; se aplica antes del código.
+
+**T2 · `backend`:** `filaPagoImportacionSchema` e `importarComprasSchema`; `importar.ts` y `correcciones-importar.ts` (hoja `PAGOS`, clasificación, avisos por fila, `PAGADO_EL`); avisos de fecha contra las llegadas en `pagos.ts`; filtros `no_cuadra` y `con_avisos`; `?pagados=1` y `tc_usd` en la hoja; `correo-sa.ts`; pruebas R-28 a R-33 y R-37.
+
+**T3 · `frontend`:** `plantilla-compras.ts`, `guia-importar.ts`, `use-importar-compras.ts` e `importar-compras.tsx` (lectura de `PAGOS` y vista previa); columna y chips de Registro; «Todo en soles» y «Mostrar pagados» en la hoja; hojas `POR_MES` y `SIN_FORMA_DE_PAGO` del Excel; pruebas R-34 a R-36.
+
+**T4 · `qa`**, **T5 · `seguridad`** (`PAGADO_EL` y el importador), **T6 · `pruebas`**, **T7 · `documentador`** (checklist BK segunda parte, CHANGELOG, PLAN con la migración `08P2`, `APP_VERSION = "0.40.1 · Pagos"`).
+
+## 10. Decisiones (570 a 584; Javier puede vetar cualquiera)
+
+- **570 · La forma de pago es una lista de partes con tipo, fecha probable y monto; la modalidad se deriva.** Los tipos son adelanto (antes de la llegada), contado (al recibir o facturar) y crédito (después). Se admiten las cinco modalidades de Javier: adelanto, contado, crédito, adelanto + contado y adelanto + crédito, con una o más partes de cada tipo. Ampliar la lista no pide migración. `compra_pagos` **no lleva `activo`**, como excepción a PLAN §3: quitar una parte borra la fila y el historial queda en `compra_eventos`. *Descartado:* columnas fijas de modalidad y cuotas en `compras`, y guardar la modalidad aparte (podría contradecir a las partes).
+- **571 · Obligatoria desde el borrador en el formulario; «Sin forma de pago» es un estado, venga de donde venga.** Crear una compra en Nueva compra exige al menos una parte. El importador importa igual la compra que no la trae y su resumen la lista con un enlace para completarla (§12.4). Una compra sin partes se exige completar **al proponer** y **al emitir la OC** (único bloqueo), y en propuesta o aprobación se puede completar aunque el contenido esté congelado. Las compras con OC sin partes no se bloquean: la hoja las muestra aparte. *Descartado:* omitir en el importador la compra sin forma de pago (Javier lo cambió), bloquear cualquier edición de una compra sin partes y una fecha de corte.
+- **572 · Los montos son lo que se gira al proveedor, en la moneda de la compra; el cuadre solo avisa.** Casilla por compra `compras.pagos_con_igv`, escrita junto con las partes y propuesta por la moneda; no se deriva del país. El «Valor para pagar» es Σ (unidades − canceladas) × costo de las líneas activas, por (1 + IGV de M15) si la casilla está marcada. Si la diferencia pasa de ±1.00 sale el aviso con la diferencia y el porcentaje; **nunca bloquea**, en ninguna vía. Sin costo completo no se compara. La pantalla ofrece «Completar con el saldo» y el selector «monto / %». *Descartado:* bloquear con OC emitida o en la carga inicial (dejaba compras con OC sin poder guardar pagos), tolerancia porcentual y derivar el IGV del país.
+- **573 · Fechas a mano que nunca se mueven solas; avisos calculados al leer.** En la E1, `pago_en_pasado` y los de cuadre; en la E2, los de fecha contra la compra y los meses de entrega. Mover un embarque cambia los avisos, no las fechas. *Descartado:* avisar de un crédito anterior a la llegada y comparar con los hitos del embarque.
+- **574 · Concurrencia propia: `compras.pagos_revision`.** Editar o marcar pagos no sube `revision`, así que no desactualiza la validación de embarques ni choca con quien edita líneas. Sí actualiza `updated_at` y `updated_by_*`, lo que solo hace recalcular la caché del Flujo. Marcar y desmarcar no piden `pagos_revision`: comprueban `esperado` (fecha y monto de esa parte).
+- **575 · Quién edita la forma de pago y cómo se audita.** Editan las mismas personas que la cabecera (`puedeEditarCompra`, 237), y la base lo repite derivando el actor de `perfiles`. La compra está congelada en propuesta y aprobación salvo para completar una sin partes; con OC emitida hace falta motivo y el comprador no edita. Cada cambio deja en `compra_eventos` `definir_pagos`, `editar_pagos`, `marcar_pago` o `desmarcar_pago`, con la foto de antes y la de después (partes y casilla).
+- **576 · Marcar pagado: cualquiera de los cuatro roles, en cualquier compra con OC emitida; desmarcar, solo gestión y con motivo.** «Con OC emitida» es `etapa = 'oc_emitida'`, que incluye la cancelada después de la OC. Lleva la fecha real (no futura) y es todo o nada por parte. Una parte pagada no se cambia ni se quita. Desmarcar es de admin, planner y gerente de compras, con motivo, por una ruta propia con `requirePlanner`, y `desmarcar_pago_compra` lo vuelve a exigir en la base leyendo el rol de `perfiles`. *Descartado:* marcar solo gestión (Javier lo amplió al comprador) y marcar antes de emitir la OC.
+- **577 · Hoja «Pagos comprometidos» en `/compras/pagos`.** E1: cuadro por tipo y mes, columnas «Vencido» y «Más adelante», detalle proveedor › compra › parte con marcar, firme frente a sin OC emitida con el criterio y el tono claro de la 08o (560, 561), un bloque por moneda, aviso de las compras sin forma de pago, tarjetas por mes en el celular y Excel con la hoja `PAGOS`. E2: «Todo en soles» con el TC teórico vigente de M15, rotulado referencial (267); «Mostrar pagados» en una sola columna «Pagado (últimos 12 meses)»; hojas `POR_MES` y `SIN_FORMA_DE_PAGO`.
+- **578 · Quién ve montos y fechas de pago: los cuatro roles**, igual que los costos y totales de las compras hoy. El Excel de la hoja también es de los cuatro: la 510 solo restringe el directorio de Proveedores, por sus contactos, y esta hoja no los lleva.
+- **579 · Importador.** E1: importa como siempre, la compra nueva queda «Sin forma de pago» y el resumen la lista con su enlace. E2: hoja `PAGOS`, una fila por parte, clave `(PROVEEDOR, REFERENCIA)`, con `CON_IGV`; una fila mala deja la compra sin pagos y da su aviso (nunca una forma de pago a medias); reimportar completa una compra sin partes y avisa `pagos_distintos` si no coinciden; `PAGADO_EL` solo para admin, planner y gerente y solo en compras con OC emitida. *Descartado:* una columna `PAGOS` con texto compacto en cada fila de `COMPRAS` (el problema que la 08n resolvió con `ENTREGAS`) y omitir la compra que no trae forma de pago.
 - **580 · Mover o partir (08m), reprogramar y las fechas del embarque no tocan los pagos.** Ninguna de esas acciones parte una compra ni cambia su valor; solo cambian los avisos.
-- **581 · Escritura atómica con envoltorios** (`crear_compra_con_pagos`, `importar_compra_con_pagos`), sin reescribir `crear_compra` ni `importar_compra`. La migración es inocua y se aplica antes del código.
-- **582 · El diálogo de emitir la OC y el correo a SA muestran la forma de pago**, porque la aprobación también aprueba el compromiso de pago.
-- **583 · Versión `0.40.0 · Pagos`** (menor: tabla, rutas y pantalla nuevas), migración `0065` (marcador `08P1`), hito BK, commits `M8:`.
-- **584 · Reservada** para incorporar la revisión independiente del `arquitecto-revisor`.
+- **581 · Escritura atómica con envoltorios** (`crear_compra_con_pagos` en la E1, `importar_compra_con_pagos` en la E2), sin reescribir `crear_compra` ni `importar_compra`. `compra_escribir_pagos` nace con `p_admite_pagado` para que la E2 no cambie su firma. Las migraciones son inocuas y se aplican antes del código.
+- **582 · El diálogo de emitir la OC (E1) y el correo a SA (E2) muestran la forma de pago**, porque la aprobación también aprueba el compromiso de pago. Sin partes, el correo dice «Sin forma de pago».
+- **583 · Dos entregas.** E1 `0.40.0 · Pagos` (menor: tabla, rutas y pantalla nuevas), migración `0065` (marcador `08P1`), hito BK. E2 `0.40.1 · Pagos`, migración siguiente libre al cerrar (marcador `08P2`), hito BK segunda parte. Commits `M8:`.
+- **584 · Revisión independiente incorporada (2026-12-20).** La revisión del `arquitecto-revisor` sobre la versión del 2026-12-18 y las respuestas de Javier del 2026-12-20 entraron en la ficha antes de construir:
+  - **B2:** las respuestas del 2026-12-18 (§12) quedan en el cuerpo: adelanto + contado en §2.1, R-1 y 570; el comprador marca en §2.4, §3.4, §4.2, §4.5, §5.1, R-7, criterio 9, 576 y T5; el importador importa sin forma de pago en §2.5, §3.7, §4.4, R-19, criterio 13, 571 y 579. «Heredada» pasa a ser «Sin forma de pago», venga de donde venga.
+  - **I1:** `PAGADO_EL` en la E2, solo gestión y con `p_admite_pagado`. **I2** desaparece: el cuadre ya no bloquea. **I3:** contrato propio de marcar con `esperado` y `puede_marcar` / `puede_desmarcar` por compra en la hoja. **I4:** «Mostrar pagados» en una sola columna (E2). **I5:** una fila mala de `PAGOS` deja la compra sin pagos y da su aviso. **I7:** las funciones de marcar y desmarcar derivan el rol de `perfiles`.
+  - **M2:** `updated_by_*` y la aclaración de huellas en R-14. **M3:** «Valor para pagar» rotulado aparte del «Costo». **M4:** «OC —». **M5:** selector «monto / %». **M6:** `Modal` del kit. **M7:** sin `activo`. **M8:** la `0065` termina en `migraciones_aplicadas`. **M10:** sin `?desde` ni índice por fecha. **M11:** «Registrada por». **M12:** aviso al cancelar. **M13:** la quinta modalidad en editor, etiquetas y avisos. **M14:** «Sin forma de pago» en el correo.
+  - Además: la casilla «Pagos con IGV» en `compras` (572), el corte E1/E2 (583), la T0 en §0.2 y el riesgo de las 37 compras de EE. UU. en PEN (§8.2, riesgo 10).
 
-## 11. Preguntas abiertas para Javier (cada una con la opción recomendada)
+## 11. Preguntas abiertas para Javier
 
-1. **¿Existe «adelanto + saldo al recibir» (adelanto + contado)?** Es frecuente (por ejemplo, 30% al pedir y 70% contra entrega) y no está en tu lista. *Recomendado:* **sí, admitirla como quinta modalidad**. Es una regla de zod, sin migración. Si no respondes, se construye con tus cuatro.
-2. **¿El importador omite la compra nueva que no trae forma de pago, o la importa marcada «Sin forma de pago»?** *Recomendado:* **omitirla**, para que la regla «obligatoria desde el borrador» no tenga una puerta trasera. El costo es que hay que agregar la hoja `PAGOS` a los archivos que ya se usan.
-3. **¿Quién ve la hoja «Pagos comprometidos» y su Excel?** *Recomendado:* **los cuatro roles**, porque el comprador ya ve costos y totales de todas las compras. *Alternativa:* solo admin, planner y gerente: cambia el guard de la ruta de lectura y oculta el menú al comprador, sin tocar el resto.
-4. **¿Las compras intercompany también llevan forma de pago obligatoria?** *Recomendado:* **sí**: también se pagan, y la hoja permite excluirlas con un interruptor. *Alternativa:* exentas, sin partes y fuera de la hoja.
-5. **¿Exigir costo en todas las líneas para emitir la OC?** Sin costo, el cuadre de los pagos no se puede comprobar. *Recomendado:* **no, en esta versión**: hoy se emite sin costo, y cambiarlo es otra regla; queda el aviso `costo_incompleto`.
-6. **¿El comprador puede cambiar las fechas de pago de su compra después de emitida la OC?** *Recomendado:* **no**, igual que el resto de una compra con OC (237). Las cambian admin, planner y gerente, con motivo.
-7. **¿Hace falta marcar «pagado», o la hoja muestra solo fechas, sin distinguir lo pagado?** *Recomendado:* **sí, la marca mínima** de la decisión 576. Sin ella, todo lo pasado parece vencido y la hoja no sirve para saber qué falta pagar. ¿Quién la marcaría en la práctica? Si es alguien de finanzas sin usuario, habría que darle un rol (fuera de esta ficha).
+**No queda ninguna pregunta abierta que frene la construcción de la E1 ni de la E2.** Todas las de la versión anterior las respondió Javier el 2026-12-18 (§12) y el 2026-12-20 (§13).
 
-**Valores por defecto que conviene vetar si no sirven** (se construyen así si no hay respuesta):
-- tolerancia del cuadre de ±1.00 en la moneda de la compra;
-- aviso de crédito a más de 180 días de la última llegada;
+**Valores por defecto que conviene vetar si no sirven** (se construyen así si no hay respuesta; el hito BK se los pide confirmar):
+- la casilla «Pagos con IGV» se propone marcada en PEN y desmarcada en USD, y avisa si el proveedor tiene un país distinto de Perú;
+- tolerancia del aviso de cuadre de ±1.00 en la moneda de la compra;
 - ventana de la hoja de 12 meses;
-- «Mostrar pagados» trae solo los últimos 12 meses;
-- marcar pagado solo con OC emitida.
+- **[E2]** aviso de crédito a más de 180 días de la última llegada;
+- **[E2]** «Mostrar pagados» trae los últimos 12 meses, en una sola columna.
 
 ## 12. Respuestas de Javier (2026-12-18)
 
-Estas respuestas mandan sobre cualquier decisión provisional de §10 o pregunta de §11 que las contradiga.
+Ya incorporadas en el cuerpo (decisión 584, B2). Donde las del 2026-12-20 (§13) las precisan, mandan esas.
 
 1. **Adelanto + contado: se acepta.** Combinaciones válidas: adelanto; contado; crédito; adelanto + contado; adelanto + crédito. Cada tipo puede ir en una o varias partes.
-2. **«Pagado»: sí, y lo marcan admin, planner, gerente y también el comprador.** Se marca con la fecha real (no futura). Una parte pagada no se edita y desmarcarla pide motivo; todo queda en `compra_eventos`.
+2. **«Pagado»: sí, y lo marcan admin, planner, gerente y también el comprador.** Se marca con la fecha real (no futura). Una parte pagada no se edita y desmarcarla pide motivo; todo queda en `compra_eventos`. (El 2026-12-20 precisó quién desmarca: §13.2.)
 3. **Quién ve la hoja y su Excel: los cuatro roles.**
-4. **Importador: una compra nueva sin forma de pago se importa igual, marcada «Sin forma de pago», y la pantalla pide completarla.** Esto cambia la decisión 579, que proponía omitirla:
+4. **Importador: una compra nueva sin forma de pago se importa igual, marcada «Sin forma de pago», y la pantalla pide completarla.** Esto cambió la propuesta de omitirla:
    - el resumen del importador avisa qué compras quedaron sin forma de pago, con enlace para completarlas;
    - la compra no se puede proponer ni emitir OC hasta completarla (571).
-5. **Las demás preguntas de §11 toman la opción recomendada:**
+5. **Las demás preguntas tomaron la opción recomendada:**
    - las compras intercompany también llevan forma de pago, con un interruptor en la hoja para excluirlas;
    - no se exige costo en todas las líneas para emitir la OC, pero se muestra el aviso `costo_incompleto`;
    - el comprador no cambia fechas de pago una vez emitida la OC; sí puede marcar pagado, según el punto 2.
+
+## 13. Respuestas de Javier (2026-12-20)
+
+Mandan sobre todo lo anterior y ya están incorporadas en el cuerpo.
+
+1. **Los pagos se escriben con lo que realmente se gira al proveedor; en las compras locales, con IGV.** Cada compra lleva la casilla «Pagos con IGV», por compra y no derivada del país (30 proveedores no tienen país). El valor contra el que se compara es Σ (unidades − canceladas) × costo, por (1 + `igv_pct`/100) si la casilla está marcada, con el IGV de M15. **El cuadre solo avisa y no bloquea nunca**: ni al proponer, ni al emitir la OC, ni al guardar pagos con OC, ni en la carga inicial; se muestran la diferencia y el porcentaje. El único bloqueo que queda al proponer y al emitir la OC es `sin_forma_de_pago`. → §2.3, §2.6, §5.2, 572.
+2. **El comprador marca «pagado» en cualquier compra con OC. Desmarcar lo pueden solo admin, planner y gerente, con motivo.** La ruta de marcar usa `requireUser` y entra en `ESCRITURAS_ABIERTAS_A_COMPRADOR`; la de desmarcar usa `requirePlanner`. En la base, marcar deriva el rol de `perfiles` y exige perfil activo, y desmarcar comprueba que el rol sea de gestión. No se marca antes de emitir la OC; sí en una compra cancelada que llegó a tener OC. → §2.4, §3.4, §3.5, §5.1, 576.
+3. **A los proveedores de EE. UU. se les paga en dólares.** Corregir la moneda o el costo de esas 37 compras es una tarea de datos aparte, que decide Javier; no entra en la 08p y no se toca ningún dato. Hasta que se corrija, esas compras se ven en soles en la hoja. → §7, §8.2 riesgo 10.
+4. **Se publica en dos partes:** E1 `0.40.0 · Pagos` y E2 `0.40.1 · Pagos`, con el reparto de §1.1. → 583.
