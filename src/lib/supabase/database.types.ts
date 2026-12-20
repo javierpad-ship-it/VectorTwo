@@ -15,6 +15,16 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados el 2026-12-20 con la 0065 (M8 08p E1, forma de pago; marcador `08P1`), APLICADA en `Vector2` (vector-two) el
+ * 2026-12-20 con `execute_sql` (poscondiciones pasaron; md5 de `pg_get_functiondef` de las seis funciones igual al local; registro en
+ * `migraciones_aplicadas`; las 76 compras con `pagos_revision = 0`, `pagos_con_igv = false` y sin partes). Bloques del generador de
+ * `Vector2` pasados al estilo del archivo: la tabla `compra_pagos` (sin `activo`; FK `compra_pagos_compra_id_fkey` a `compras` y
+ * `compra_pagos_pagado_por_id_fkey` a `perfiles`, en `Relationships`), las columnas `compras.pagos_revision` (number) y
+ * `compras.pagos_con_igv` (boolean), las dos con default (opcionales en Insert y Update), y seis funciones: `compra_pagos_foto(p_compra)
+ * -> Json`, `compra_escribir_pagos(p_compra, p_pagos, p_admite_pagado?) -> undefined` (void), `guardar_pagos_compra(..., p_resumen?)
+ * -> Json`, `marcar_pago_compra`, `desmarcar_pago_compra` y `crear_compra_con_pagos -> Json` (execute solo para service_role). Diferencia
+ * deliberada (b): `guardar_pagos_compra.p_motivo` es `string | null` aqui (la funcion admite nulo en borrador) y `string` en el generador.
+ *
  * Actualizados el 2026-12-18 con la 0064 (M8 08n, autoria de las marcas; marcador `08N1`), APLICADA en `Vector2` (vector-two) el
  * 2026-12-18 con `execute_sql` (poscondiciones de la migracion pasaron; registro en `migraciones_aplicadas`; 536 marcas, ninguna fila
  * tocada). El bloque lo escribio a mano `datos` al aplicarla. Agrega 3 columnas nulas, sin default, a `marcas`: `origen` (check
@@ -1679,6 +1689,66 @@ export type Database = {
           },
         ];
       };
+      compra_pagos: {
+        Row: {
+          compra_id: string;
+          created_at: string;
+          fecha: string;
+          id: string;
+          monto: number;
+          nota: string | null;
+          pagado_el: string | null;
+          pagado_por_id: string | null;
+          pagado_por_nombre: string | null;
+          pagado_registrado_at: string | null;
+          tipo: string;
+          updated_at: string;
+        };
+        Insert: {
+          compra_id: string;
+          created_at?: string;
+          fecha: string;
+          id?: string;
+          monto: number;
+          nota?: string | null;
+          pagado_el?: string | null;
+          pagado_por_id?: string | null;
+          pagado_por_nombre?: string | null;
+          pagado_registrado_at?: string | null;
+          tipo: string;
+          updated_at?: string;
+        };
+        Update: {
+          compra_id?: string;
+          created_at?: string;
+          fecha?: string;
+          id?: string;
+          monto?: number;
+          nota?: string | null;
+          pagado_el?: string | null;
+          pagado_por_id?: string | null;
+          pagado_por_nombre?: string | null;
+          pagado_registrado_at?: string | null;
+          tipo?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "compra_pagos_compra_id_fkey";
+            columns: ["compra_id"];
+            isOneToOne: false;
+            referencedRelation: "compras";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "compra_pagos_pagado_por_id_fkey";
+            columns: ["pagado_por_id"];
+            isOneToOne: false;
+            referencedRelation: "perfiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       compra_paquetes: {
         Row: {
           fecha_ingreso_estimada: string | null;
@@ -1870,6 +1940,8 @@ export type Database = {
           nota: string | null;
           numero: string;
           origen: string;
+          pagos_con_igv: boolean;
+          pagos_revision: number;
           perfil_id: string | null;
           proveedor_id: string;
           referencia: string | null;
@@ -1903,6 +1975,8 @@ export type Database = {
           nota?: string | null;
           numero?: string;
           origen?: string;
+          pagos_con_igv?: boolean;
+          pagos_revision?: number;
           perfil_id?: string | null;
           proveedor_id: string;
           referencia?: string | null;
@@ -1936,6 +2010,8 @@ export type Database = {
           nota?: string | null;
           numero?: string;
           origen?: string;
+          pagos_con_igv?: boolean;
+          pagos_revision?: number;
           perfil_id?: string | null;
           proveedor_id?: string;
           referencia?: string | null;
@@ -7140,6 +7216,59 @@ export type Database = {
         Args: {
           p_actor: Json;
           p_compra: Json;
+        };
+        Returns: Json;
+      };
+      crear_compra_con_pagos: {
+        Args: {
+          p_actor: Json;
+          p_compra: Json;
+        };
+        Returns: Json;
+      };
+      compra_pagos_foto: {
+        Args: {
+          p_compra: string;
+        };
+        Returns: Json;
+      };
+      compra_escribir_pagos: {
+        Args: {
+          p_admite_pagado?: boolean;
+          p_compra: string;
+          p_pagos: Json;
+        };
+        Returns: undefined;
+      };
+      guardar_pagos_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_con_igv: boolean;
+          p_motivo: string | null;
+          p_pagos: Json;
+          p_pagos_revision: number;
+          p_resumen?: string;
+        };
+        Returns: Json;
+      };
+      marcar_pago_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_esperado: Json;
+          p_fecha: string;
+          p_pago: string;
+        };
+        Returns: Json;
+      };
+      desmarcar_pago_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_esperado: Json;
+          p_motivo: string;
+          p_pago: string;
         };
         Returns: Json;
       };

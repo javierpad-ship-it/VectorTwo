@@ -189,7 +189,7 @@ insert into r (caso, ok) values
          'proyeccion_eventos', 'proyeccion_cambios', 'proyeccion_fotos_referencia',
          'usuario_eventos',
          'necesidades_parametros']) x)),
-  ('sin daños colaterales: las tablas sin TRUNCATE para service_role son las 8, el registro, los 3 terminales de la IA, las que ya lo tenian quitado (0032), las 3 de la 0039 (proveedor_eventos, proveedor_contactos y compra_linea_fotos), proveedores (0040), aprobaciones_direccion (0041), revisiones_seguimiento (0043), las 9 de la mesa de decision (0044), compra_embarque_validaciones (0048), compra_cierres_llegada (0050), las 3 de M15 (0052), las 3 de 08h (0054: compra_aprobadores, compra_etapa_cambios y compra_correo_sa_intentos) las 4 de 07k (0055), usuario_eventos (0059) y necesidades_parametros (0061)',
+  ('sin daños colaterales: las tablas sin TRUNCATE para service_role son las 8, el registro, los 3 terminales de la IA, las que ya lo tenian quitado (0032), las 3 de la 0039 (proveedor_eventos, proveedor_contactos y compra_linea_fotos), proveedores (0040), aprobaciones_direccion (0041), revisiones_seguimiento (0043), las 9 de la mesa de decision (0044), compra_embarque_validaciones (0048), compra_cierres_llegada (0050), las 3 de M15 (0052), las 3 de 08h (0054: compra_aprobadores, compra_etapa_cambios y compra_correo_sa_intentos) las 4 de 07k (0055), usuario_eventos (0059) y necesidades_parametros (0061) y, desde la 0065, compra_pagos (08p: select, insert, update y delete, sin truncate)',
     (select array_agg(c.relname::text order by c.relname::text collate "C") from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not has_table_privilege('service_role', c.oid, 'truncate'))
     = (select array_agg(x order by x collate "C") from unnest(array['compra_eventos', 'compra_agrupador_eventos', 'ia_entradas', 'ia_llamadas', 'ia_propuestas_gm',
@@ -201,7 +201,8 @@ insert into r (caso, ok) values
          'compra_aprobadores', 'compra_etapa_cambios', 'compra_correo_sa_intentos',
          'proyeccion_eventos', 'proyeccion_cambios', 'proyeccion_fotos_referencia', 'proyeccion_revision',
          'usuario_eventos',
-         'necesidades_parametros']) x)),
+         'necesidades_parametros',
+         'compra_pagos']) x)),
   ('sin daños colaterales: anon y authenticated no tienen NINGUN permiso sobre NINGUNA tabla de public',
     (select count(*) from pg_class c cross join privs cross join unnest(array['anon', 'authenticated']) ro(rol)
       where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and has_table_privilege(ro.rol, c.oid, privs.p)) = 0);
