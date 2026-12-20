@@ -14,6 +14,8 @@ import { leerConsulta } from "@/lib/intercompany/rutas";
  * «Mis líneas» (`mio`) es un filtro, nunca un permiso.
  * Ficha 08b (aditivo): `?viaje_id=<uuid>|sin_viaje&embarque_id=<uuid>` filtran por viaje y por embarque (el viaje activo llega explícito: esta
  * ruta nunca lee la cookie, R22); 08b-1b: cada compra trae además `numero_oc`, `linea_de_tiempo` y `proximo_hito`; cada compra trae su `viaje` y, en cada entrega, `asignaciones` (embarque y paquete) y `sin_embarque`.
+ * 08p: cada compra trae `forma_pago` (modalidad, cuadre y avisos; sin las partes, que van en el detalle) y `pagos_revision`;
+ * `?forma_pago=sin` deja las no canceladas sin ninguna parte de pago.
  */
 export async function GET(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();
@@ -33,6 +35,8 @@ export async function GET(request: NextRequest) {
  * Cuerpo `crearCompraSchema`. `201 { compra, avisos }`. Errores: `400` validación; `404 proveedor_inexistente`; `409 proveedor_inactivo`,
  * `oc_repetida` (con `compra`), `<motivo de regla 15>` con `detalle.linea`, `entregas_no_cuadran`, `max_entregas`, `entrega_antes_de_compra`.
  * Si viene `viaje_id`, el viaje se asigna después en otra transacción (08b §3.9); si no se puede, aviso `viaje_no_asignado`.
+ * 08p (R-2, R-13): el cuerpo exige `pagos_con_igv` y `pagos` (1 a 24 partes); la compra y su forma de pago se crean juntas con
+ * `crear_compra_con_pagos` (si los pagos fallan, no queda compra). Errores propios: `400 modalidad_no_admitida | pagos_invalidos`.
  */
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();

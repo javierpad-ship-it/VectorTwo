@@ -105,8 +105,45 @@ export const ACCIONES_EVENTO = [
   "cambiar_etapa",
   // Ficha 08h §12.3.5 (decisión 367): un intento de envío del correo a SA (`registrar_envio_correo_sa`); no cambia la etapa ni la revisión.
   "enviar_sa_correo",
+  // Ficha 08p (§2.4, decisión 575): la forma de pago (`definir_pagos` la primera vez, `editar_pagos` después) y la marca de pagado de una parte.
+  // Ninguna sube `compras.revision`: suben `compras.pagos_revision`.
+  "definir_pagos",
+  "editar_pagos",
+  "marcar_pago",
+  "desmarcar_pago",
 ] as const;
 export type AccionEvento = (typeof ACCIONES_EVENTO)[number];
+
+// ─── Forma de pago (ficha 08p, §2.1 y §3.1) ───
+
+/** Tipos de una parte de pago: antes de la llegada, al recibir o facturar, y después. Catálogo en zod, sin `check` (criterio I9). */
+export const TIPOS_PAGO = ["adelanto", "contado", "credito"] as const;
+export type TipoPago = (typeof TIPOS_PAGO)[number];
+
+/**
+ * Modalidades admitidas (decisión 570): no se guardan, se derivan del conjunto de tipos presentes (`modalidadDePagos`). Cualquier otro
+ * conjunto (`contado` + `credito`, o los tres) es `modalidad_no_admitida`. Ampliar la lista es una regla de zod, sin migración.
+ */
+export const MODALIDADES_PAGO = ["adelanto", "contado", "credito", "adelanto_contado", "adelanto_credito"] as const;
+export type ModalidadPago = (typeof MODALIDADES_PAGO)[number];
+
+/** Partes por compra (también lo exige `compra_escribir_pagos`). */
+export const MAX_PARTES_PAGO = 24;
+/** ±1.00 en la moneda de la compra: SOLO decide el aviso `pagos_no_cuadran`; el cuadre nunca bloquea (decisión 572). */
+export const TOLERANCIA_CUADRE_PAGOS = 1;
+/** [E2] Aviso de crédito a más de estos días de la última llegada. */
+export const DIAS_CREDITO_LEJOS = 180;
+/** Nota de una parte (también el `check` de la base). */
+export const MAX_NOTA_PAGO = 120;
+/** Tope del monto de una parte (`numeric(14,2)` admite hasta 999 999 999 999.99). */
+export const MAX_MONTO_PAGO = 100_000_000_000;
+/** La fecha probable de una parte va de `FECHA_MIN_PAGO` a hoy + `ANIOS_MAX_PAGO` años; la de pagado, de `FECHA_MIN_PAGO` a hoy. */
+export const FECHA_MIN_PAGO = "2020-01-01";
+export const ANIOS_MAX_PAGO = 5;
+/** Ventanas de la hoja «Pagos comprometidos» (meses desde el actual); por defecto 12. */
+export const VENTANAS_HOJA_PAGOS = [6, 12, 18] as const;
+export type VentanaHojaPagos = (typeof VENTANAS_HOJA_PAGOS)[number];
+export const VENTANA_HOJA_PAGOS_DEFECTO: VentanaHojaPagos = 12;
 
 // ─── Límites (los valida zod) ───
 

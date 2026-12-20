@@ -40,7 +40,7 @@ const motivoVacio = (m: unknown) => typeof m !== "string" || m.trim() === "";
 /** Una compra en borrador de `perfil`, con una línea específica ALFA · DENIM de 100 u en dic-2026 (para sembrar en las pruebas). */
 export function sembrarBorrador(
   perfil: { id: string; nombre: string },
-  op: { numero?: string; estado?: EstadoCompra; revision?: number; etapa?: string; numero_oc?: string | null } = {},
+  op: { numero?: string; estado?: EstadoCompra; revision?: number; etapa?: string; numero_oc?: string | null; sin_pagos?: boolean } = {},
 ): { compra: string; linea: string } {
   const compra = id();
   const linea = id();
@@ -48,11 +48,28 @@ export function sembrarBorrador(
   tablaDe("compras").push(filaCompra({ id: compra, numero: op.numero ?? `C-${String(escenario.contadorNumero++).padStart(6, "0")}`, proveedor_id: PROVEEDOR.norte, estado: op.estado ?? "borrador", fecha_compra: "2026-10-10", moneda: "PEN", referencia: null, nota: null, numero_oc: op.numero_oc ?? null, perfil_id: perfil.id, usuario_nombre: perfil.nombre, revision: op.revision ?? 0, origen: "comprador", created_at: sello, ...(op.etapa === undefined ? {} : { etapa: op.etapa, etapa_desde: sello }) }));
   tablaDe("compra_lineas").push(filaLinea(compra, linea, { tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, equivalencia_id: null, marca_id: MARCA_M8.alfa, agrupacion_marca_id: null, tallas: "ambas", unidades: 100, costo_unitario: 30, destino: "cd", tienda_id: null, alcance: {}, nota: null, avisos: [], entregas: [{ periodo: "2026-12-01", unidades: 100 }], repartos: [] }, sello));
   tablaDe("compra_linea_entregas").push({ id: id(), linea_id: linea, periodo: "2026-12-01", unidades: 100, origen: "manual", activo: true, created_at: sello, updated_at: sello });
+  // 08p: con su forma de pago (un contado por el costo, S/ 3,000), salvo `sin_pagos`: proponer y emitir la OC la exigen.
+  if (op.sin_pagos !== true) {
+    sembrarPagos(compra, [{ tipo: "contado", fecha: "2026-12-15", monto: 3000 }]);
+  }
   return { compra, linea };
 }
 
+/** 08p: escribe las partes de pago de una compra (sin pagar) y sube su `pagos_revision`. */
+export function sembrarPagos(compraId: string, partes: { tipo: string; fecha: string; monto: number; nota?: string | null; pagado_el?: string | null }[]): string[] {
+  const sello = ahora();
+  const ids = partes.map((p) => {
+    const pid = id();
+    tablaDe("compra_pagos").push({ id: pid, compra_id: compraId, tipo: p.tipo, fecha: p.fecha, monto: p.monto, nota: p.nota ?? null, pagado_el: p.pagado_el ?? null, pagado_por_id: null, pagado_por_nombre: null, pagado_registrado_at: null, created_at: sello, updated_at: sello });
+    return pid;
+  });
+  const c = tablaDe("compras").find((x) => x.id === compraId);
+  if (c) c.pagos_revision = Number(c.pagos_revision ?? 0) + 1;
+  return ids;
+}
+
 /** 08h: un borrador listo para emitir la OC (en «Aprobación SA» y con número de OC guardado). */
-export const sembrarParaEmitir = (perfil: { id: string; nombre: string }, op: { numero?: string; revision?: number; numero_oc?: string | null } = {}) =>
+export const sembrarParaEmitir = (perfil: { id: string; nombre: string }, op: { numero?: string; revision?: number; numero_oc?: string | null; sin_pagos?: boolean } = {}) =>
   sembrarBorrador(perfil, { numero_oc: "OC-100", ...op, etapa: "aprobacion_sa" });
 
 function filaCompra(c: Fila): Fila {
@@ -71,6 +88,8 @@ function filaCompra(c: Fila): Fila {
     activo: true,
     viaje_id: null,
     updated_at: c.created_at,
+    pagos_con_igv: false,
+    pagos_revision: 0,
     ...c,
   };
 }
@@ -338,15 +357,28 @@ function confirmarCompra(a: Record<string, unknown>): unknown {
   return resultado(compra, r);
 }
 
+/** 08p: `crear_compra_con_pagos` = `crear_compra` + las partes (sin `id`) y la casilla en la misma «transacción». */
+function crearCompraConPagos(a: Record<string, unknown>): unknown {
+  const p = a.p_compra as Record<string, unknown> & { pagos?: { tipo: string; fecha: string; monto: number; nota?: string | null }[]; pagos_con_igv?: unknown };
+  if (typeof p.pagos_con_igv !== "boolean") return no("datos_invalidos");
+  const r = crearCompra(a) as Record<string, unknown>;
+  if (r.ok !== true) return r;
+  const c = tablaDe("compras").find((x) => x.id === r.compra_id);
+  if (c) c.pagos_con_igv = p.pagos_con_igv;
+  sembrarPagos(String(r.compra_id), p.pagos ?? []);
+  return { ...r, pagos_revision: 1, pagos_con_igv: p.pagos_con_igv };
+}
+
 const FUNCIONES: Record<string, (a: Record<string, unknown>) => unknown> = {
   crear_compra: crearCompra,
+  crear_compra_con_pagos: crearCompraConPagos,
   editar_compra: editarCompra,
   guardar_linea: guardarLinea,
   quitar_linea: quitarLinea,
   confirmar_compra: confirmarCompra,
 };
 
-/** `clienteFalso()` más las cinco funciones de la captura. */
+/** `clienteFalso()` más las cinco funciones de la captura (y `crear_compra_con_pagos`, 08p). */
 export function clienteCaptura() {
   const base = clienteFalso();
   return {

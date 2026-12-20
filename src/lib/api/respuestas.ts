@@ -85,7 +85,10 @@ export async function leerCuerpo<T>(request: Request, esquema: ZodType<T>): Prom
   if (!resultado.success) {
     const primero = resultado.error.issues[0];
     const campo = primero?.path.length ? `${primero.path.join(".")}: ` : "";
-    return { datos: null, respuesta: error(`${campo}${primero?.message ?? "Datos inválidos."}`) };
+    const mensaje = `${campo}${primero?.message ?? "Datos inválidos."}`;
+    // Un `refine`/`superRefine` puede fijar un código estable en `params.codigo` (08p: `modalidad_no_admitida`, `fecha_invalida`).
+    const codigo = primero?.code === "custom" ? (primero.params as { codigo?: unknown } | undefined)?.codigo : undefined;
+    return { datos: null, respuesta: typeof codigo === "string" ? errorConCodigo(mensaje, 400, codigo) : error(mensaje) };
   }
 
   return { datos: resultado.data, respuesta: null };

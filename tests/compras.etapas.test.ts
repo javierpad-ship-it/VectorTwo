@@ -50,6 +50,7 @@ const compra = (etapa: EtapaCompra, o: Partial<CompraParaEtapa> = {}): CompraPar
   revision: 3,
   lineas_activas: 1,
   entregas: [{ linea_id: LINEA, periodo: "2027-02" }],
+  partes_pago: 1,
   ...o,
 });
 const pedido = (accion: AccionEtapa, o: Partial<PedidoEtapa> = {}): PedidoEtapa => ({ accion, revision: 3, motivo: null, sustitucion: false, ...o });
@@ -306,6 +307,7 @@ describe("08h · argumentos, interpretación y mensajes", () => {
       mismo_aprobador: 409,
       motivo_requerido: 400,
       sin_lineas: 409,
+      sin_forma_de_pago: 409,
       llegada_vencida: 409,
     });
     for (const m of MOTIVOS_ETAPA) expect(errorDeEtapa(m).mensaje.length).toBeGreaterThan(10);

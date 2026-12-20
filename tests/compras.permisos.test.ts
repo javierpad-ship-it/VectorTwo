@@ -55,6 +55,11 @@ describe("puede: el estado y el rol, nunca quién creó la compra", () => {
       mover_llegada: false,
       enviar_sa_correo: false,
       registrar_sa_correo: false,
+      // 08p: una cancelada no cambia su forma de pago; marcar pagado sigue abierto si se canceló con la OC emitida (aquí, sin etapa: la
+      // cancelada se lee como desestimada) y desmarcar es de gestores.
+      editar_pagos: false,
+      marcar_pagado: false,
+      desmarcar_pagado: true,
     });
     const recibida = puede({ estado: "recibida", cancelada_at: null }, { rol: "planner" }, { disponibles: FUNCIONES_DISPONIBLES_0_13_1 });
     expect(recibida).toMatchObject({ editar: true, recibir: false, cancelar: false });

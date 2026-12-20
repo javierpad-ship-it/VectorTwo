@@ -36,6 +36,8 @@ export type RecepcionDb = Tables<"compra_linea_recepciones">;
 export type EventoDb = Tables<"compra_eventos">;
 export type ProveedorDb = Tables<"proveedores">;
 export type EtapaCambioDb = Tables<"compra_etapa_cambios">;
+/** 08p: una parte de la forma de pago (`compra_pagos`, sin `activo`: quitar una parte borra la fila). */
+export type PagoDb = Tables<"compra_pagos">;
 
 export type DatosCompras = {
   compras: CompraDb[];
@@ -44,26 +46,106 @@ export type DatosCompras = {
   repartos: RepartoDb[];
   recepciones: RecepcionDb[];
   proveedores: ProveedorDb[];
+  /** 08p: todas las partes de pago (pagadas o no). */
+  pagos: PagoDb[];
 };
 
-const FALLO_VACIO: DatosCompras = { compras: [], lineas: [], entregas: [], repartos: [], recepciones: [], proveedores: [] };
+const FALLO_VACIO: DatosCompras = { compras: [], lineas: [], entregas: [], repartos: [], recepciones: [], proveedores: [], pagos: [] };
 
-/** Todas las compras con sus líneas, entregas, repartos y recepciones (de cualquier estado), más los proveedores. */
+/** Las partes de pago con el orden de lectura de la ficha 08p (§2.2): fecha, alta e id (el tipo lo ordena `ordenarPartes`). */
+const leerPagos = (db: Db, compraId?: string) =>
+  leerTodo<PagoDb>((d, h) => {
+    const q = db.from("compra_pagos").select("*");
+    return (compraId === undefined ? q : q.eq("compra_id", compraId)).order("compra_id").order("fecha").order("created_at").order("id").range(d, h);
+  });
+
+/** Todas las compras con sus líneas, entregas, repartos y recepciones (de cualquier estado), más los proveedores y las partes de pago. */
 export async function leerDatosCompras(db: Db): Promise<Resultado<DatosCompras>> {
-  const [compras, lineas, entregas, repartos, recepciones, proveedores] = await Promise.all([
+  const [compras, lineas, entregas, repartos, recepciones, proveedores, pagos] = await Promise.all([
     leerTodo<CompraDb>((d, h) => db.from("compras").select("*").order("id").range(d, h)),
     leerTodo<LineaDb>((d, h) => db.from("compra_lineas").select("*").order("id").range(d, h)),
     leerTodo<EntregaDb>((d, h) => db.from("compra_linea_entregas").select("*").order("id").range(d, h)),
     leerTodo<RepartoDb>((d, h) => db.from("compra_linea_repartos").select("*").order("id").range(d, h)),
     leerTodo<RecepcionDb>((d, h) => db.from("compra_linea_recepciones").select("*").order("id").range(d, h)),
     leerTodo<ProveedorDb>((d, h) => db.from("proveedores").select("*").order("id").range(d, h)),
+    leerPagos(db),
   ]);
-  const fallo = compras.error ?? lineas.error ?? entregas.error ?? repartos.error ?? recepciones.error ?? proveedores.error;
+  const fallo = compras.error ?? lineas.error ?? entregas.error ?? repartos.error ?? recepciones.error ?? proveedores.error ?? pagos.error;
   if (fallo) return { data: FALLO_VACIO, error: fallo };
   return {
-    data: { compras: compras.data, lineas: lineas.data, entregas: entregas.data, repartos: repartos.data, recepciones: recepciones.data, proveedores: proveedores.data },
+    data: { compras: compras.data, lineas: lineas.data, entregas: entregas.data, repartos: repartos.data, recepciones: recepciones.data, proveedores: proveedores.data, pagos: pagos.data },
     error: null,
   };
+}
+
+/**
+ * 08p: el IGV vigente de M15 (`parametros_teoricos.igv_pct` de la versión más alta; tabla de solo inserción). `null` si no hay ninguna versión.
+ * Se lee aquí y no con `leerParametrosVigente` de M15 para no arrastrar sus dependencias (que llegan al flujo) a `src/lib/compras/`.
+ */
+export async function leerIgvVigente(db: Db): Promise<Resultado<number | null>> {
+  const r = await db.from("parametros_teoricos").select("version, igv_pct").order("version", { ascending: false }).range(0, 0).maybeSingle();
+  const igv = r.data?.igv_pct;
+  return { data: igv === null || igv === undefined || !Number.isFinite(Number(igv)) ? null : Number(igv), error: r.error };
+}
+
+/** 08p: lo que arma la forma de pago de UNA compra (respuestas de guardar, marcar y desmarcar): la compra, sus líneas y sus partes. */
+export type FormaPagoDeCompraDb = { compra: CompraDb; lineas: Pick<LineaDb, "id" | "activo" | "unidades" | "unidades_canceladas" | "costo_unitario">[]; pagos: PagoDb[] };
+
+export async function leerFormaPagoDeCompra(db: Db, compraId: string): Promise<Resultado<FormaPagoDeCompraDb | null>> {
+  const compra = await db.from("compras").select("*").eq("id", compraId).maybeSingle();
+  if (compra.error) return { data: null, error: compra.error };
+  if (!compra.data) return { data: null, error: null };
+  const [lineas, pagos] = await Promise.all([
+    leerTodo<FormaPagoDeCompraDb["lineas"][number]>((d, h) => db.from("compra_lineas").select("id, activo, unidades, unidades_canceladas, costo_unitario").eq("compra_id", compraId).order("id").range(d, h)),
+    leerPagos(db, compraId),
+  ]);
+  const fallo = lineas.error ?? pagos.error;
+  if (fallo) return { data: null, error: fallo };
+  return { data: { compra: compra.data, lineas: lineas.data, pagos: pagos.data }, error: null };
+}
+
+/** 08p: lo que lee la hoja «Pagos comprometidos»: compras, líneas (lo del valor y de «Mis compras»), GML de los repartos, partes y proveedores. */
+export type DatosHojaPagosDb = {
+  compras: CompraDb[];
+  lineas: Pick<LineaDb, "id" | "compra_id" | "activo" | "unidades" | "unidades_canceladas" | "costo_unitario" | "genero_mundo_linea_id">[];
+  repartos: Pick<RepartoDb, "id" | "linea_id" | "genero_mundo_linea_id">[];
+  pagos: PagoDb[];
+  proveedores: Pick<ProveedorDb, "id" | "nombre" | "es_intercompany">[];
+};
+
+export async function leerDatosHojaPagos(db: Db): Promise<Resultado<DatosHojaPagosDb>> {
+  const [compras, lineas, repartos, pagos, proveedores] = await Promise.all([
+    leerTodo<CompraDb>((d, h) => db.from("compras").select("*").neq("estado", "cancelada").order("id").range(d, h)),
+    leerTodo<DatosHojaPagosDb["lineas"][number]>((d, h) =>
+      db.from("compra_lineas").select("id, compra_id, activo, unidades, unidades_canceladas, costo_unitario, genero_mundo_linea_id").order("id").range(d, h)
+    ),
+    leerTodo<DatosHojaPagosDb["repartos"][number]>((d, h) => db.from("compra_linea_repartos").select("id, linea_id, genero_mundo_linea_id").order("id").range(d, h)),
+    leerPagos(db),
+    leerTodo<DatosHojaPagosDb["proveedores"][number]>((d, h) => db.from("proveedores").select("id, nombre, es_intercompany").order("id").range(d, h)),
+  ]);
+  const fallo = compras.error ?? lineas.error ?? repartos.error ?? pagos.error ?? proveedores.error;
+  if (fallo) return { data: { compras: [], lineas: [], repartos: [], pagos: [], proveedores: [] }, error: fallo };
+  return { data: { compras: compras.data, lineas: lineas.data, repartos: repartos.data, pagos: pagos.data, proveedores: proveedores.data }, error: null };
+}
+
+/** 08p (§3.7): de esas compras, cuáles tienen alguna parte de pago y su etapa (el reporte del importador lista las que quedaron sin partes). */
+export async function leerFormaPagoDeCompras(
+  db: Db,
+  compraIds: readonly string[],
+): Promise<Resultado<{ conPartes: Set<string>; compras: Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen">[] }>> {
+  const conPartes = new Set<string>();
+  const compras: Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen">[] = [];
+  for (const tanda of enTandas([...new Set(compraIds)], TANDA_IN)) {
+    const [p, c] = await Promise.all([
+      leerTodo<Pick<PagoDb, "id" | "compra_id">>((d, h) => db.from("compra_pagos").select("id, compra_id").in("compra_id", tanda).order("id").range(d, h)),
+      leerTodo<Pick<CompraDb, "id" | "estado" | "etapa" | "confirmada_at" | "origen">>((d, h) => db.from("compras").select("id, estado, etapa, confirmada_at, origen").in("id", tanda).order("id").range(d, h)),
+    ]);
+    const fallo = p.error ?? c.error;
+    if (fallo) return { data: { conPartes, compras }, error: fallo };
+    for (const x of p.data) conPartes.add(x.compra_id);
+    compras.push(...c.data);
+  }
+  return { data: { conPartes, compras }, error: null };
 }
 
 /** Lo que se muestra de una foto activa en la compra (08c): nunca la ruta de Storage. */
@@ -82,16 +164,18 @@ export async function leerDatosDeCompra(db: Db, compraId: string): Promise<Resul
   const compra = await db.from("compras").select("*").eq("id", compraId).maybeSingle();
   if (compra.error) return { data: null, error: compra.error };
   if (!compra.data) return { data: null, error: null };
-  const [lineas, proveedor, fotos] = await Promise.all([
+  const [lineas, proveedor, fotos, pagos] = await Promise.all([
     leerTodo<LineaDb>((d, h) => db.from("compra_lineas").select("*").eq("compra_id", compraId).order("id").range(d, h)),
     db.from("proveedores").select("*").eq("id", compra.data.proveedor_id).maybeSingle(),
     leerTodo<FotoLineaDb>((d, h) =>
       db.from("compra_linea_fotos").select("id, linea_id, ancho, alto, subida_por_nombre, created_at").eq("compra_id", compraId).eq("activo", true).order("created_at").order("id").range(d, h)
     ),
+    leerPagos(db, compraId),
   ]);
   if (lineas.error) return { data: null, error: lineas.error };
   if (proveedor.error) return { data: null, error: proveedor.error };
   if (fotos.error) return { data: null, error: fotos.error };
+  if (pagos.error) return { data: null, error: pagos.error };
 
   const ids = lineas.data.map((l) => l.id);
   const entregas: EntregaDb[] = [];
@@ -125,7 +209,7 @@ export async function leerDatosDeCompra(db: Db, compraId: string): Promise<Resul
     if (traer.error) return { data: null, error: traer.error };
     enCancelada = traer.data;
   }
-  return { data: { compra: compra.data, proveedor: proveedor.data ?? null, lineas: lineas.data, entregas, repartos, recepciones, fotos: fotos.data, fotos_en_cancelada: enCancelada }, error: null };
+  return { data: { compra: compra.data, proveedor: proveedor.data ?? null, lineas: lineas.data, entregas, repartos, recepciones, fotos: fotos.data, fotos_en_cancelada: enCancelada, pagos: pagos.data }, error: null };
 }
 
 /** Una compra viva (no cancelada) con OC: lo que hace falta para `oc_repetida` y el aviso `oc_de_otro_proveedor` del importador. */
@@ -460,6 +544,44 @@ export function rpcRegistrarEnvioSa(db: Db, a: ArgsRegistrarEnvioSa): Promise<Re
 /** `registrar_respuesta_sa_correo` (08h §12, `0054` §7.9.2): la respuesta de un SA externo por correo, anotada por un gestor. */
 export function rpcRegistrarRespuestaSa(db: Db, a: ArgsRegistrarRespuestaSa): Promise<RespuestaRpc> {
   return Promise.resolve(db.rpc("registrar_respuesta_sa_correo", { ...a, p_actor: comoJson(a.p_actor) }));
+}
+
+// ─── Forma de pago (08p, `0065`) ───
+
+/** `crear_compra_con_pagos`: envoltorio de `crear_compra` que escribe la forma de pago en la MISMA transacción (si los pagos fallan, no queda compra). */
+export function rpcCrearCompraConPagos(db: Db, a: { p_compra: unknown; p_actor: ActorImportarCompra }): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("crear_compra_con_pagos", { p_compra: comoJson(a.p_compra), p_actor: comoJson(a.p_actor) }));
+}
+
+export type ArgsGuardarPagos = {
+  p_compra: string;
+  p_pagos_revision: number;
+  p_con_igv: boolean;
+  p_pagos: unknown;
+  p_motivo: string | null;
+  p_actor: ActorImportarCompra;
+  p_resumen: string | null;
+};
+
+/** `guardar_pagos_compra`: la lista completa de partes y la casilla; no sube `revision` (sube `pagos_revision`). */
+export function rpcGuardarPagosCompra(db: Db, a: ArgsGuardarPagos): Promise<RespuestaRpc> {
+  const { p_resumen, ...resto } = a;
+  return Promise.resolve(
+    db.rpc("guardar_pagos_compra", { ...resto, p_pagos: comoJson(a.p_pagos), p_actor: comoJson(a.p_actor), ...(p_resumen === null ? {} : { p_resumen }) }),
+  );
+}
+
+export type ArgsMarcarPago = { p_compra: string; p_pago: string; p_fecha: string; p_esperado: { fecha: string; monto: number }; p_actor: { perfil_id: string; nombre: string } };
+export type ArgsDesmarcarPago = { p_compra: string; p_pago: string; p_motivo: string; p_esperado: { fecha: string; monto: number }; p_actor: { perfil_id: string; nombre: string } };
+
+/** `marcar_pago_compra`: cualquier rol activo (leído de `perfiles`), compra en `oc_emitida`, con `p_esperado` de esa parte. */
+export function rpcMarcarPagoCompra(db: Db, a: ArgsMarcarPago): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("marcar_pago_compra", { ...a, p_esperado: comoJson(a.p_esperado), p_actor: comoJson(a.p_actor) }));
+}
+
+/** `desmarcar_pago_compra`: la base exige admin, planner o gerente de compras leyendo `perfiles` (el rol de `p_actor` no cuenta). */
+export function rpcDesmarcarPagoCompra(db: Db, a: ArgsDesmarcarPago): Promise<RespuestaRpc> {
+  return Promise.resolve(db.rpc("desmarcar_pago_compra", { ...a, p_esperado: comoJson(a.p_esperado), p_actor: comoJson(a.p_actor) }));
 }
 
 /** `confirmar_compra`: borrador → confirmada, con los repartos de hoy de sus lotes y la foto del exceso. */

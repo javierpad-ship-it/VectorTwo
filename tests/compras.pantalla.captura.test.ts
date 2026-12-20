@@ -49,6 +49,9 @@ import { compraApiC12, compraApiCancelada, EQ, GEN, LINEA, MARCA_M8, MUN, NODO_M
 import { arbolConNodoNoVigente, borradorC12, borradorC20, c12ConEmbarque, catalogoCaptura, vistaPreviaConExceso } from "./compras.captura.pantalla.fixture";
 import { destinoInterceptable, type ClicEnlace } from "../src/components/compras/use-guardia-salida";
 
+/** 08p: la forma de pago de «Guardar» (obligatoria desde el borrador). */
+const FORMA_PAGO = { pagos_con_igv: false, pagos: [{ tipo: "contado" as const, fecha: "2026-12-30", monto: 100 }] };
+
 /** Captura manual, edición y confirmación de compras (ficha 08g §4): lógica pura de la pantalla, render de sus piezas y su estructura. */
 
 /** UX 10 · A5: un rótulo obligatorio lleva el «*» aparte, en un `<span aria-hidden>` (antes iba escrito en el rótulo). */
@@ -253,8 +256,11 @@ describe("cabecera", () => {
   it("compra nueva: proveedor, al menos una línea y la OC con el patrón de siempre", () => {
     expect(validarNuevaCompra(cabeceraVacia("2026-12-04", ""), []).errores).toMatchObject({ proveedor: "Elige el proveedor o créalo.", lineas: "Agrega al menos una línea." });
     expect(validarNuevaCompra({ ...cab, oc: "#4500" }, [cuerpoAlfa]).errores.oc).toContain("La OC admite");
-    const ok = validarNuevaCompra({ ...cab, oc: " 4500123 ", referencia: "PO-77", viaje: VIAJE }, [cuerpoAlfa]);
-    expect(ok.cuerpo).toMatchObject({ proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-12-04", moneda: "PEN", numero_oc: "4500123", referencia: "PO-77", nota: null, viaje_id: VIAJE });
+    // 08p (R-2): sin forma de pago no hay cuerpo.
+    expect(validarNuevaCompra({ ...cab, oc: " 4500123 " }, [cuerpoAlfa])).toEqual({ errores: { pagos: "Indica la forma de pago." }, cuerpo: null });
+    expect(validarNuevaCompra({ ...cab, oc: " 4500123 " }, [cuerpoAlfa], { ...FORMA_PAGO, pagos: [] }).errores.pagos).toBe("Indica la forma de pago.");
+    const ok = validarNuevaCompra({ ...cab, oc: " 4500123 ", referencia: "PO-77", viaje: VIAJE }, [cuerpoAlfa], FORMA_PAGO);
+    expect(ok.cuerpo).toMatchObject({ proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-12-04", moneda: "PEN", numero_oc: "4500123", referencia: "PO-77", nota: null, viaje_id: VIAJE, ...FORMA_PAGO });
   });
 
   it("editar cabecera: solo viaja lo que cambió, con la revisión; motivo obligatorio en una confirmada (R6)", () => {

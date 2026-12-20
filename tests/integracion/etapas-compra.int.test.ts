@@ -99,7 +99,7 @@ describe.skipIf(!HAY_BASE)("08h T2 · etapas de compra contra Postgres", () => {
     const [pf] = await filas<{ rol: string; activo: boolean }>(c, "select rol, activo from public.perfiles where id = $1", [quien.id]);
     if (!esEtapa(cp.etapa)) throw new Error(`etapa desconocida ${cp.etapa}`);
     return puedeCambiarEtapa(
-      { estado: cp.estado as "borrador", etapa: cp.etapa, perfil_id: cp.perfil_id, revision: cp.revision, lineas_activas: lineas, entregas },
+      { estado: cp.estado as "borrador", etapa: cp.etapa, perfil_id: cp.perfil_id, revision: cp.revision, lineas_activas: lineas, entregas, partes_pago: 1 },
       { id: quien.id, rol: normalizarRol(pf.rol), activo: pf.activo },
       pedido,
       { aprobadores, ultima_aprobacion_jpa: ultimasAprobacionesJpa(jpa).get(compra) ?? null, k_prima: kp },

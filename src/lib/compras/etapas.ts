@@ -137,6 +137,11 @@ export type CompraParaEtapa = {
   lineas_activas: number;
   /** Meses de las entregas activas de las líneas activas (`aaaa-mm`; para `llegada_vencida`). */
   entregas: readonly { linea_id: string; periodo: Mes }[];
+  /**
+   * 08p (§2.5, R-10): partes de pago guardadas. Proponer una compra sin ninguna responde `sin_forma_de_pago` (después de `sin_lineas` y antes
+   * de `llegada_vencida`). El cuadre no se mira: nunca bloquea. `cambiar_etapa_compra` NO lo comprueba (regla de negocio en TS, §2.4).
+   */
+  partes_pago: number;
 };
 
 /** Motivos con los que `cambiar_etapa_compra` rechaza (y el servicio antes de llamarla). */
@@ -153,6 +158,8 @@ export const MOTIVOS_ETAPA = [
   "motivo_requerido",
   "sin_lineas",
   "llegada_vencida",
+  // 08p: lo decide solo TS (la función SQL no lo conoce).
+  "sin_forma_de_pago",
 ] as const;
 export type MotivoEtapa = (typeof MOTIVOS_ETAPA)[number];
 
@@ -201,7 +208,8 @@ const motivoVacio = (m: string | null | undefined): boolean => (m ?? "").trim() 
  *  `solo_compra_propia`, o `sin_permiso` si es aprobador designado y desestima, R-29); devolver, además el designado del paso pendiente;
  *  aprobar, el designado del paso (`no_es_aprobador`) o el admin en sustitución, con los cuatro ojos en SA (`mismo_aprobador`, R-8);
  *  6. motivo en devolver, desestimar y toda sustitución, 1 a 300 (`motivo_requerido`, R-11); 7. proponer: al menos una línea activa
- *  (`sin_lineas`) y ninguna entrega activa en un mes `≤ k'` (`llegada_vencida`, R-19).
+ *  (`sin_lineas`), 08p: al menos una parte de pago (`sin_forma_de_pago`, solo en TS) y ninguna entrega activa en un mes `≤ k'`
+ *  (`llegada_vencida`, R-19).
  */
 export function puedeCambiarEtapa(compra: CompraParaEtapa, usuario: UsuarioEtapa, pedido: PedidoEtapa, ctx: ContextoEtapa): DecisionEtapa {
   const { accion } = pedido;
@@ -239,6 +247,7 @@ export function puedeCambiarEtapa(compra: CompraParaEtapa, usuario: UsuarioEtapa
 
   if (accion === "proponer") {
     if (compra.lineas_activas < 1) return { ok: false, motivo: "sin_lineas" };
+    if (compra.partes_pago < 1) return { ok: false, motivo: "sin_forma_de_pago" };
     const k = ctx.k_prima;
     if (k !== null) {
       const vencidas = compra.entregas.filter((e) => e.periodo <= k).sort((a, b) => (a.periodo < b.periodo ? -1 : a.periodo > b.periodo ? 1 : a.linea_id < b.linea_id ? -1 : 1));
@@ -418,6 +427,8 @@ export function errorDeEtapa(
       return { status: 400, codigo: motivo, mensaje: `Escribe el motivo (hasta ${MAX_MOTIVO_EVENTO} caracteres).` };
     case "sin_lineas":
       return { status: 409, codigo: motivo, mensaje: "La compra no tiene líneas: agrega al menos una antes de enviarla a aprobación." };
+    case "sin_forma_de_pago":
+      return { status: 409, codigo: motivo, mensaje: "La compra no tiene forma de pago: complétala antes de enviarla a aprobación." };
     case "llegada_vencida": {
       const k = ctx.detalle?.k_prima;
       const meses = [...new Set((ctx.detalle?.entregas ?? []).map((e) => e.periodo))].sort().map(mesCorto);

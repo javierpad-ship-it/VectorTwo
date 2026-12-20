@@ -3,9 +3,17 @@ import { celdaTexto, MAX_CELDA, MAX_CELDA_NOTA } from "@/lib/api/celdas";
 import { mesSchema } from "@/lib/intercompany/esquemas";
 import { normalizarNombre } from "@/lib/arbol/normalizar";
 import { MAX_DESCRIPCION_LINEA, MAX_MODELO_LINEA } from "@/lib/fotos/esquemas";
+import { hoyLima } from "@/lib/tiendas/estado";
+import { modalidadDeTipos } from "./pagos";
 import {
   ACCIONES_ETAPA,
+  ANIOS_MAX_PAGO,
   DESTINOS_COMPRA,
+  FECHA_MIN_PAGO,
+  MAX_MONTO_PAGO,
+  MAX_NOTA_PAGO,
+  MAX_PARTES_PAGO,
+  TIPOS_PAGO,
   ESTADOS_COMPRA,
   ETAPAS_COMPRA,
   MAX_APROBADORES_POR_PASO,
@@ -261,7 +269,115 @@ export const lineaCapturaSchema = z
 export type LineaCaptura = z.infer<typeof lineaCapturaSchema>;
 export type LineaCapturaCuerpo = z.input<typeof lineaCapturaSchema>;
 
-/** `POST /api/compras`: la compra nace en borrador con sus líneas (una sola transacción). El proveedor se elige por id (08c crea al vuelo). */
+// ─── Forma de pago (08p §3.1) ───
+
+const MENSAJE_FORMA_PAGO = "Indica la forma de pago.";
+const MENSAJE_MONTO_PAGO = "El monto debe ser mayor que 0.";
+const MENSAJE_MODALIDAD = "Esa combinación de pagos no está admitida: usa adelanto, contado, crédito, adelanto + contado o adelanto + crédito.";
+
+/** `aaaa-mm-dd` + `n` años, como texto (se compara como texto: un 29-feb sumado no necesita existir). */
+const sumarAnios = (fecha: string, n: number): string => `${Number(fecha.slice(0, 4)) + n}${fecha.slice(4)}`;
+const dosDecimales = (v: number): boolean => Math.abs(Math.round(v * 100) - v * 100) < 1e-6;
+
+/** Monto de una parte: lo que se gira al proveedor, > 0, con dos decimales a lo sumo (R-3). */
+export const montoPagoSchema = z
+  .number("El monto debe ser un número.")
+  .positive(MENSAJE_MONTO_PAGO)
+  .max(MAX_MONTO_PAGO, "El monto es demasiado alto.")
+  .refine(dosDecimales, "El monto admite hasta dos decimales.");
+
+/** Fecha PROBABLE de pago: entre `2020-01-01` y hoy (Lima) + 5 años. Puede estar en el pasado (aviso `pago_en_pasado`, no error). */
+export const fechaPagoSchema = fechaSchema.refine(
+  (v) => v >= FECHA_MIN_PAGO && v <= sumarAnios(hoyLima(), ANIOS_MAX_PAGO),
+  `La fecha probable de pago debe estar entre ${FECHA_MIN_PAGO.slice(0, 4)} y dentro de ${ANIOS_MAX_PAGO} años.`,
+);
+
+/** Una parte: sin `id` se crea; con `id` se actualiza la guardada (una pagada no se cambia: `409 pago_pagado`). */
+export const parteSchema = z.strictObject(
+  {
+    id: uuid("La parte de pago").optional(),
+    tipo: z.enum(TIPOS_PAGO, "El tipo de pago debe ser adelanto, contado o crédito."),
+    fecha: fechaPagoSchema,
+    monto: montoPagoSchema,
+    nota: textoOpcional("La nota del pago", MAX_NOTA_PAGO),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type ParteEntrada = z.infer<typeof parteSchema>;
+
+/**
+ * La lista COMPLETA de partes (1 a 24), con una de las cinco modalidades (`400 modalidad_no_admitida`, con `codigo`) y sin `id` repetidos. El
+ * cuadre NO se valida aquí: nunca bloquea (decisión 572).
+ */
+export const partesSchema = z
+  .array(parteSchema, MENSAJE_FORMA_PAGO)
+  .min(1, MENSAJE_FORMA_PAGO)
+  .max(MAX_PARTES_PAGO, `Una compra admite hasta ${MAX_PARTES_PAGO} partes de pago.`)
+  .superRefine((partes, ctx) => {
+    if (modalidadDeTipos(partes.map((p) => p.tipo)) === "no_admitida") ctx.addIssue({ code: "custom", message: MENSAJE_MODALIDAD, params: { codigo: "modalidad_no_admitida" } });
+    const ids = partes.flatMap((p) => (p.id ? [p.id] : []));
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Hay una parte de pago repetida: recarga la compra." });
+  });
+
+/** La casilla «Pagos con IGV»: explícita, sin valor por defecto (§2.3). */
+const pagosConIgvSchema = z.boolean("Indica si los pagos llevan IGV (verdadero o falso).");
+
+/** La forma de pago completa (lo que comparten la compra nueva y `PUT …/pagos`). */
+export const formaPagoSchema = z.strictObject({ pagos_con_igv: pagosConIgvSchema, pagos: partesSchema }, { error: MENSAJE_CLAVE_CAPTURA });
+export type FormaPagoEntrada = z.infer<typeof formaPagoSchema>;
+export type FormaPagoCuerpo = z.input<typeof formaPagoSchema>;
+
+/** `PUT /api/compras/[id]/pagos`: con la `pagos_revision` vista; el motivo es obligatorio con la OC emitida (lo decide la base: `409`). */
+export const guardarPagosSchema = z.strictObject(
+  {
+    pagos_revision: z.number("La versión de la forma de pago debe ser un número.").int("La versión debe ser un entero.").min(0, "La versión no puede ser negativa."),
+    pagos_con_igv: pagosConIgvSchema,
+    pagos: partesSchema,
+    motivo: textoOpcional("El motivo", MAX_MOTIVO_EVENTO),
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type GuardarPagos = z.infer<typeof guardarPagosSchema>;
+export type GuardarPagosCuerpoEntrada = z.input<typeof guardarPagosSchema>;
+
+/** Lo que la persona vio de la parte: la base lo compara exacto (`409 pago_cambio`). No pide `pagos_revision` (I3). */
+const esperadoPagoSchema = z.strictObject(
+  { fecha: fechaSchema, monto: z.number("El monto esperado debe ser un número.") },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+
+/** `POST …/pagos/[pagoId]/pagado`: la fecha REAL del pago, no futura ni anterior a 2020 (`400 fecha_invalida`). */
+export const marcarPagoSchema = z.strictObject(
+  {
+    fecha: fechaSchema.refine((v) => v >= FECHA_MIN_PAGO && v <= hoyLima(), {
+      message: "La fecha del pago no puede ser futura ni anterior a 2020.",
+      params: { codigo: "fecha_invalida" },
+    }),
+    esperado: esperadoPagoSchema,
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type MarcarPago = z.infer<typeof marcarPagoSchema>;
+
+/** `POST …/pagos/[pagoId]/desmarcar` (solo gestores): con motivo (1 a 300). */
+export const desmarcarPagoSchema = z.strictObject(
+  {
+    motivo: z
+      .string("Escribe el motivo para quitar la marca de pagado.")
+      .trim()
+      .min(1, "Escribe el motivo para quitar la marca de pagado.")
+      .max(MAX_MOTIVO_EVENTO, `El motivo no puede superar ${MAX_MOTIVO_EVENTO} caracteres.`),
+    esperado: esperadoPagoSchema,
+  },
+  { error: MENSAJE_CLAVE_CAPTURA },
+);
+export type DesmarcarPago = z.infer<typeof desmarcarPagoSchema>;
+
+/**
+ * `POST /api/compras`: la compra nace en borrador con sus líneas (una sola transacción). El proveedor se elige por id (08c crea al vuelo).
+ * 08p (§3.2, decisión 571): la forma de pago es obligatoria desde el borrador (`pagos` de 1 a 24 y `pagos_con_igv` explícita); se escribe con
+ * `crear_compra_con_pagos` en la misma transacción.
+ */
 export const crearCompraSchema = z.strictObject(
   {
     proveedor_id: uuid("El proveedor"),
@@ -276,6 +392,8 @@ export const crearCompraSchema = z.strictObject(
       .array(lineaCapturaSchema, "Agrega las líneas de la compra.")
       .min(1, "Agrega al menos una línea.")
       .max(MAX_LINEAS_COMPRA, `Una compra admite hasta ${MAX_LINEAS_COMPRA} líneas.`),
+    pagos_con_igv: pagosConIgvSchema,
+    pagos: partesSchema,
   },
   { error: MENSAJE_CLAVE_CAPTURA },
 );
@@ -742,6 +860,8 @@ export const comprasQuerySchema = z
     sin_aprobacion: bandera("sin_aprobacion"),
     /** 08h: trae `etapas` (historial de etapas) de cada compra, para la hoja `ETAPAS` del Excel; sin ella, `etapas` va vacío. */
     con_etapas: bandera("con_etapas"),
+    /** 08p: `sin` = solo las compras no canceladas sin ninguna parte de pago («Sin forma de pago»). */
+    forma_pago: z.literal("sin", "forma_pago solo admite «sin».").optional(),
   })
   .refine((v) => v.llegada_desde === undefined || v.llegada_hasta === undefined || v.llegada_desde <= v.llegada_hasta, {
     message: "«llegada_desde» no puede ser posterior a «llegada_hasta».",

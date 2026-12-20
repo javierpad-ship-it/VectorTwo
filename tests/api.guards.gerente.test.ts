@@ -72,6 +72,7 @@ const PARAMS: Record<string, string> = {
   lineaId: UUID,
   loteId: UUID,
   marcaId: UUID,
+  pagoId: UUID,
   recepcionId: UUID,
   tiendaId: UUID,
   anio: "2026",

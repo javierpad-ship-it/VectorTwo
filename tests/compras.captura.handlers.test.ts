@@ -83,6 +83,9 @@ import type { AprobadoresApi, CompraApi, RespuestaCrearCompraApi, RespuestaEdici
 import { COMPRA, LINEA, MARCA_M8, NODO_M8, PROVEEDOR } from "./compras.fixture";
 import { reiniciarEscenario } from "./compras.fake-db";
 
+/** 08p: la forma de pago, obligatoria al crear (R-2). */
+const FORMA_PAGO = { pagos_con_igv: false, pagos: [{ tipo: "contado", fecha: "2026-12-15", monto: 3000 }] };
+
 /**
  * Handlers de la captura manual (ficha 08g) con el servicio REAL y la base en memoria + el doble de las funciones de la `0049`: permisos
  * (el comprador solo SUS borradores, `403 solo_borrador_propio`; confirmar solo planner y admin), motivo fuera del borrador, pertenencia
@@ -128,7 +131,7 @@ afterEach(() => {
 describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
   it("el comprador crea: 201 con la compra en borrador a su nombre, sin contar en el flujo, y un evento crear", async () => {
     como("comprador1");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta()] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta()] }));
     expect(r.status).toBe(201);
     const { data } = await leer<RespuestaCrearCompraApi>(r);
     expect(data.compra).toMatchObject({ estado: "borrador", revision: 0 });
@@ -137,7 +140,11 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
     expect(fila).toMatchObject({ estado: "borrador", perfil_id: C1.id, origen: "comprador" });
     expect(eventosDe(String(fila?.id)).map((e) => e.accion)).toEqual(["crear"]);
     // El actor va restringido; el lote viaja con su reparto vigente.
-    const args = llamadasA("crear_compra")[0].args as { p_actor: Record<string, unknown>; p_compra: { lineas: { tipo: string; repartos: unknown[] }[] } };
+    // 08p (R-13): la compra y su forma de pago viajan juntas a `crear_compra_con_pagos` (una transacción).
+    expect(llamadasA("crear_compra")).toEqual([]);
+    const args = llamadasA("crear_compra_con_pagos")[0].args as { p_actor: Record<string, unknown>; p_compra: { lineas: { tipo: string; repartos: unknown[] }[]; pagos: unknown[]; pagos_con_igv: boolean } };
+    expect(args.p_compra.pagos).toEqual([{ tipo: "contado", fecha: "2026-12-15", monto: 3000, nota: null }]);
+    expect(args.p_compra.pagos_con_igv).toBe(false);
     expect(args.p_actor).toEqual({ perfil_id: C1.id, nombre: C1.nombre, restringido: true });
     expect(args.p_compra.lineas[1].repartos.length).toBeGreaterThan(0);
     // El comprador ve que puede editarla y no confirmarla.
@@ -146,7 +153,7 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
 
   it("un lote sin reparto vigente se guarda en borrador con aviso sin_reparto (índice de la línea)", async () => {
     como("planner");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta(MARCA_M8.delta)] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta(MARCA_M8.delta)] }));
     expect(r.status).toBe(201);
     const { data } = await leer<RespuestaCrearCompraApi>(r);
     expect(data.avisos).toEqual(expect.arrayContaining([expect.objectContaining({ aviso: "sin_reparto", linea: 1 })]));
@@ -154,7 +161,7 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
 
   it("una línea inválida: 409 con su motivo y detalle.linea, sin llamar a la base", async () => {
     como("comprador1");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), { ...lineaAlfa(), genero_mundo_linea_id: NODO_M8.inactivo }] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), { ...lineaAlfa(), genero_mundo_linea_id: NODO_M8.inactivo }] }));
     expect(r.status).toBe(409);
     const b = await leer(r);
     expect(b.codigo).toBe("gml_inactivo");
@@ -165,8 +172,8 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
 
   it("proveedor inexistente → 404; una entrega antes de la compra → 409; cuerpo vacío → 400", async () => {
     como("planner");
-    expect((await crear(enviar("POST", "/compras", { proveedor_id: "50000000-0000-4000-8000-000000000999", fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }))).status).toBe(404);
-    const antes = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-12-20", lineas: [lineaAlfa(100, "2026-11")] }));
+    expect((await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: "50000000-0000-4000-8000-000000000999", fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }))).status).toBe(404);
+    const antes = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-12-20", lineas: [lineaAlfa(100, "2026-11")] }));
     expect(antes.status).toBe(409);
     expect((await leer(antes)).codigo).toBe("entrega_antes_de_compra");
     expect((await crear(enviar("POST", "/compras", {}))).status).toBe(400);
@@ -175,7 +182,7 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
 
   it("OC repetida del mismo proveedor (R12) → 409 oc_repetida con el número de la otra compra", async () => {
     como("planner");
-    const base = { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", numero_oc: "OC-77", lineas: [lineaAlfa()] };
+    const base = { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", numero_oc: "OC-77", lineas: [lineaAlfa()] };
     expect((await crear(enviar("POST", "/compras", base))).status).toBe(201);
     const numero = String(tablaDe("compras").at(-1)?.numero);
     const r = await crear(enviar("POST", "/compras", { ...base, numero_oc: "oc-77" }));
@@ -188,7 +195,7 @@ describe("POST /api/compras: nace en borrador (R1), los tres roles", () => {
 
   it("con viaje que no se puede asignar: la compra queda creada y avisa viaje_no_asignado", async () => {
     como("planner");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", viaje_id: "90000000-0000-4000-8000-000000000999", lineas: [lineaAlfa()] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", viaje_id: "90000000-0000-4000-8000-000000000999", lineas: [lineaAlfa()] }));
     expect(r.status).toBe(201);
     expect((await leer<RespuestaCrearCompraApi>(r)).data.avisos.map((a) => a.aviso)).toContain("viaje_no_asignado");
   });
@@ -342,7 +349,7 @@ describe("líneas: agregar, editar y quitar", () => {
     reglasIc.lista = [{ id: "r-beta", marca_id: MARCA_M8.beta, genero_mundo_linea_id: NODO_M8.urbano, equivalencia_id: null, vigente_desde: "2026-01" }];
     como("planner");
     const lote = { ...loteBeta(), destino: "intercompany_directo", costo_unitario: 20 };
-    const creada = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lote] }));
+    const creada = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lote] }));
     expect(creada.status).toBe(201);
     const id = (await leer<RespuestaCrearCompraApi>(creada)).data.compra.id;
     const fila = tablaDe("compra_lineas").find((l) => l.compra_id === id);
@@ -456,7 +463,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
   it("un lote sin reparto vigente → 409 sin_reparto con las líneas; la vista previa lo enseña sin escribir", async () => {
     exceso.modo = "ninguno";
     como("planner");
-    const creada = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta(MARCA_M8.delta)] }));
+    const creada = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa(), loteBeta(MARCA_M8.delta)] }));
     const { data } = await leer<RespuestaCrearCompraApi>(creada);
     const id = data.compra.id;
     Object.assign(compraDe(id) ?? {}, { etapa: "aprobacion_sa" });
@@ -480,7 +487,7 @@ describe("POST /api/compras/[id]/confirmar: solo planner y admin; exceso (R13) y
   it("al confirmar, el lote se reparte con el vigente de hoy y los repartos viajan planos con linea_id", async () => {
     exceso.modo = "ninguno";
     como("planner");
-    const { data } = await leer<RespuestaCrearCompraApi>(await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [loteBeta()] })));
+    const { data } = await leer<RespuestaCrearCompraApi>(await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [loteBeta()] })));
     Object.assign(compraDe(data.compra.id) ?? {}, { etapa: "aprobacion_sa" });
     const r = await confirmar(enviar("POST", `/compras/${data.compra.id}/confirmar`, { revision: 0, numero_oc: " OC-7788 " }), ctx(data.compra.id));
     expect(r.status).toBe(200);

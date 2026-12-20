@@ -151,7 +151,7 @@ const nombreDe = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}
 describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritura (el comprador recibe 403)", () => {
   const m8 = CASOS.filter((c) => /^(flujo|compras)\//.test(c.ruta) && !esDeAgrupadores(c.ruta) && !esDe08c(c.ruta));
 
-  it("están las diecisiete escrituras de 0.13.0, 08b-1b, 08g, 08e y 08h (sin «Aceptar sugerencia», R-23); todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121), las cinco de captura y edición (D-08g-1), reprogramar lo vencido (08e, R-25) y cambiar de etapa (08h); confirmar, cerrar, deshacer un cierre y designar aprobadores exigen rol", () => {
+  it("están las escrituras de 0.13.0, 08b-1b, 08g, 08e, 08h y 08p (sin «Aceptar sugerencia», R-23); todas exigen rol salvo importar (decide el rol dentro), la OC (decisión 121), las cinco de captura y edición (D-08g-1), reprogramar lo vencido (08e, R-25), cambiar de etapa (08h) y guardar la forma de pago y marcar pagado (08p); confirmar, cerrar, deshacer un cierre y designar aprobadores y desmarcar pagado exigen rol", () => {
     const nombre = (c: Caso) => `${c.metodo} ${c.ruta.replace(/\/route\.ts$/, "")}`;
     expect(m8.map(nombre).sort()).toEqual(
       [
@@ -178,6 +178,10 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "POST compras/[id]/etapa/sa-correo",
         "POST compras/aprobadores/externos",
         "DELETE compras/aprobadores/externos/[aprobadorId]",
+        // 08p: forma de pago (los cuatro roles, decisiones 575 y 576) y desmarcar pagado (requirePlanner).
+        "PUT compras/[id]/pagos",
+        "POST compras/[id]/pagos/[pagoId]/pagado",
+        "POST compras/[id]/pagos/[pagoId]/desmarcar",
       ].sort()
     );
     expect(m8.filter((c) => !c.exigeRol).map(nombre).sort()).toEqual(
@@ -191,9 +195,12 @@ describe("M8: las escrituras de /api/flujo y /api/compras exigen rol de escritur
         "DELETE compras/[id]/lineas/[lineaId]",
         "POST compras/llegadas/reprogramar",
         "POST compras/[id]/etapa",
+        "PUT compras/[id]/pagos",
+        "POST compras/[id]/pagos/[pagoId]/pagado",
       ].sort()
     );
     expect(m8.find((c) => c.ruta === "compras/[id]/confirmar/route.ts")?.exigeRol).toBe(true);
+    expect(m8.find((c) => c.ruta === "compras/[id]/pagos/[pagoId]/desmarcar/route.ts")?.exigeRol).toBe(true);
     expect(m8.find((c) => c.ruta === "compras/aprobadores/route.ts" && c.metodo === "PUT")?.exigeRol).toBe(true);
     expect(m8.find((c) => c.ruta === "compras/llegadas/cerrar/route.ts")?.exigeRol).toBe(true);
     expect(m8.find((c) => c.ruta === "compras/llegadas/cierres/[id]/deshacer/route.ts")?.exigeRol).toBe(true);

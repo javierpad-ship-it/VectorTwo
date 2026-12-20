@@ -46,6 +46,9 @@ import { MAX_ENTREGAS, MAX_LINEAS_COMPRA } from "@/lib/compras/tipos";
 import { AGR_M8, MARCA_M8, NODO_M8, PROVEEDOR, TIENDA } from "./compras.fixture";
 import { BETA_V2, EQ_M8, estadoImportacionBase } from "./compras.estado.fixture";
 
+/** 08p: la forma de pago es obligatoria al crear (R-2); estas pruebas no la miran. */
+const FORMA_PAGO = { pagos_con_igv: false, pagos: [{ tipo: "contado" as const, fecha: "2026-12-30", monto: 100 }] };
+
 /**
  * Captura manual de compras (ficha 08g §5, R1–R20): las funciones puras de `src/lib/compras/captura.ts`, los esquemas de las cinco rutas
  * y la independencia de compras frente al flujo. Las reglas que solo puede garantizar la base bajo candado (R4 a mitad de función, R7
@@ -129,7 +132,7 @@ describe("R1 · la compra nace en borrador a nombre de quien la crea", () => {
   });
 
   it("crearCompraSchema no deja elegir estado, origen ni dueño (el estado lo pone la base: borrador)", () => {
-    const base = { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [{ tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, marca_id: MARCA_M8.alfa, unidades: 10, entregas: [{ periodo: "2026-11", unidades: 10 }] }] };
+    const base = { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [{ tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, marca_id: MARCA_M8.alfa, unidades: 10, entregas: [{ periodo: "2026-11", unidades: 10 }] }], ...FORMA_PAGO };
     expect(crearCompraSchema.safeParse(base).success).toBe(true);
     for (const extra of [{ estado: "confirmada" }, { origen: "carga_inicial" }, { perfil_id: PROVEEDOR.norte }]) {
       const r = crearCompraSchema.safeParse({ ...base, ...extra });
@@ -254,7 +257,7 @@ describe("R3 · entregas: 1 a 24, se funden por mes, suman las unidades, primer 
 
   it("una compra admite de 1 a 50 líneas", () => {
     const linea = { tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, marca_id: MARCA_M8.alfa, unidades: 1, entregas: [{ periodo: "2026-11", unidades: 1 }] };
-    const cuerpo = (n: number) => ({ proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: Array.from({ length: n }, () => linea) });
+    const cuerpo = (n: number) => ({ proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: Array.from({ length: n }, () => linea), ...FORMA_PAGO });
     expect(crearCompraSchema.safeParse(cuerpo(0)).success).toBe(false);
     expect(crearCompraSchema.safeParse(cuerpo(MAX_LINEAS_COMPRA)).success).toBe(true);
     expect(crearCompraSchema.safeParse(cuerpo(MAX_LINEAS_COMPRA + 1)).success).toBe(false);
@@ -458,7 +461,7 @@ describe("R12 · OC única por proveedor (la decide la base)", () => {
     }
   });
   it("la OC del cuerpo: vacía = sin OC; con caracteres raros, 400", () => {
-    const base = { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [{ tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, marca_id: MARCA_M8.alfa, unidades: 1, entregas: [{ periodo: "2026-11", unidades: 1 }] }] };
+    const base = { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [{ tipo: "especifica", genero_mundo_linea_id: NODO_M8.urbano, marca_id: MARCA_M8.alfa, unidades: 1, entregas: [{ periodo: "2026-11", unidades: 1 }] }], ...FORMA_PAGO };
     expect(crearCompraSchema.parse({ ...base, numero_oc: "  " }).numero_oc).toBeNull();
     expect(crearCompraSchema.parse({ ...base, numero_oc: " OC-77 " }).numero_oc).toBe("OC-77");
     expect(crearCompraSchema.safeParse({ ...base, numero_oc: "OC#77" }).success).toBe(false);

@@ -1,5 +1,5 @@
 import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
-import { crearCompraSchema, editarCompraSchema, lineaCapturaSchema, type CrearCompraCuerpo, type EditarCompraCuerpo, type LineaCapturaCuerpo } from "@/lib/compras/esquemas";
+import { crearCompraSchema, editarCompraSchema, lineaCapturaSchema, type CrearCompraCuerpo, type EditarCompraCuerpo, type FormaPagoCuerpo, type LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import {
   MAX_ENTREGAS,
   MAX_JUSTIFICACION_EXCESO,
@@ -476,7 +476,7 @@ export type BorradorCabecera = {
 
 export const cabeceraVacia = (hoy: string, viaje: string): BorradorCabecera => ({ proveedorId: "", fecha: hoy, moneda: "PEN", oc: "", referencia: "", nota: "", viaje });
 
-export type ErroresCabecera = Partial<Record<"proveedor" | "fecha" | "oc" | "referencia" | "nota" | "lineas" | "general", string>>;
+export type ErroresCabecera = Partial<Record<"proveedor" | "fecha" | "oc" | "referencia" | "nota" | "lineas" | "pagos" | "general", string>>;
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -492,12 +492,20 @@ function erroresCabecera(c: BorradorCabecera, conOc: boolean): ErroresCabecera {
 
 const textoONulo = (t: string): string | null => (t.trim() === "" ? null : t.trim());
 
-/** Cuerpo de `POST /api/compras` desde la cabecera y las líneas ya validadas. */
-export function validarNuevaCompra(c: BorradorCabecera, lineas: readonly LineaCapturaCuerpo[]): { errores: ErroresCabecera; cuerpo: CrearCompraCuerpo | null } {
+/**
+ * Cuerpo de `POST /api/compras` desde la cabecera, las líneas ya validadas y la forma de pago (08p: obligatoria desde el borrador; sin ella,
+ * `errores.pagos` = «Indica la forma de pago.»).
+ */
+export function validarNuevaCompra(
+  c: BorradorCabecera,
+  lineas: readonly LineaCapturaCuerpo[],
+  formaPago: FormaPagoCuerpo | null = null,
+): { errores: ErroresCabecera; cuerpo: CrearCompraCuerpo | null } {
   const errores = erroresCabecera(c, true);
   if (lineas.length === 0) errores.lineas = "Agrega al menos una línea.";
   else if (lineas.length > MAX_LINEAS_COMPRA) errores.lineas = `Una compra admite hasta ${MAX_LINEAS_COMPRA} líneas.`;
-  if (Object.keys(errores).length > 0) return { errores, cuerpo: null };
+  if (formaPago === null || formaPago.pagos.length === 0) errores.pagos = "Indica la forma de pago.";
+  if (Object.keys(errores).length > 0 || formaPago === null) return { errores, cuerpo: null };
   const cuerpo: CrearCompraCuerpo = {
     proveedor_id: c.proveedorId,
     fecha_compra: c.fecha,
@@ -507,6 +515,8 @@ export function validarNuevaCompra(c: BorradorCabecera, lineas: readonly LineaCa
     nota: textoONulo(c.nota),
     viaje_id: c.viaje === "" ? null : c.viaje,
     lineas: [...lineas],
+    pagos_con_igv: formaPago.pagos_con_igv,
+    pagos: formaPago.pagos,
   };
   const v = crearCompraSchema.safeParse(cuerpo);
   if (!v.success) return { errores: { general: v.error.issues[0]?.message ?? "Revisa la compra." }, cuerpo: null };

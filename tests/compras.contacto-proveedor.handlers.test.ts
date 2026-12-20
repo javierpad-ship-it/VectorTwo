@@ -95,6 +95,9 @@ import { compraExentaDeContacto } from "@/lib/compras/contacto-proveedor";
 import type { CompraApi, RespuestaCrearCompraApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
 import { COMPRA, LINEA, MARCA_M8, NODO_M8, PROVEEDOR } from "./compras.fixture";
 
+/** 08p: la forma de pago, obligatoria al crear (R-2). */
+const FORMA_PAGO = { pagos_con_igv: false, pagos: [{ tipo: "contado", fecha: "2026-12-15", monto: 3000 }] };
+
 /**
  * Ficha 08k (decisión 511) por las rutas: emitir la OC (R2), editar una compra con OC (R3, R4), la logística y la creación no se frenan
  * (R5, R6), contrato y orden del error (R10), siempre fresco (R12), proveedor inactivo (R13), intercompany (R14) y compras exentas (R19).
@@ -394,7 +397,7 @@ describe("R5 · llegadas: reprogramar y cerrar no se frenan", () => {
 describe("R6 · crear un borrador y moverlo por las etapas no se frena", () => {
   it("POST /api/compras con «Hilados Sin Contacto» → 201, borrador, con el aviso proveedor_sin_contacto", async () => {
     como("comprador1");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROV_SIN.hilados, fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROV_SIN.hilados, fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }));
     expect(r.status).toBe(201);
     const { data } = await leer<RespuestaCrearCompraApi>(r);
     expect(data.compra.estado).toBe("borrador");
@@ -405,7 +408,7 @@ describe("R6 · crear un borrador y moverlo por las etapas no se frena", () => {
 
   it("con contacto válido no hay aviso", async () => {
     como("comprador1");
-    const r = await crear(enviar("POST", "/compras", { proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }));
+    const r = await crear(enviar("POST", "/compras", { ...FORMA_PAGO, proveedor_id: PROVEEDOR.norte, fecha_compra: "2026-10-10", lineas: [lineaAlfa()] }));
     expect((await leer<RespuestaCrearCompraApi>(r)).data.avisos.map((a) => a.aviso)).not.toContain("proveedor_sin_contacto");
   });
 

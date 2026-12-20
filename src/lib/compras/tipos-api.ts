@@ -36,6 +36,7 @@ import type {
   Mes,
   Moneda,
   MotivoFuncionCompra,
+  ModalidadPago,
   MotivoFuncionOc,
   OrigenCompra,
   OrigenEntrega,
@@ -43,9 +44,11 @@ import type {
   PasoAprobacion,
   TallasCompra,
   TipoLinea,
+  TipoPago,
 } from "./tipos";
 
 export type { AccionEtapa, AccionHistorialEtapa, EtapaCompra, PasoAprobacion };
+export type { ModalidadPago, TipoPago };
 export type { AccionEvento, AvisoOc, DestinoCompra, MotivoFuncionOc, EstadoCompra, Mes, Moneda, OrigenCompra, OrigenEntrega, OrigenRecepcion, TallasCompra, TipoLinea };
 
 // ─── Códigos de error ───
@@ -110,7 +113,9 @@ export type CodigoErrorCompra =
   | "tope_aprobadores"
   | "aprobador_no_encontrado"
   // 08k (decisión 511): el proveedor no tiene un contacto con teléfono y correo (emitir la OC, editar una compra con OC).
-  | "proveedor_sin_contacto";
+  | "proveedor_sin_contacto"
+  // 08p (§3.2): emitir la OC de una compra sin forma de pago (proponer usa el mismo código, con su texto, en `errorDeEtapa`).
+  | "sin_forma_de_pago";
 
 /** Los que una función de escritura devuelve como `motivo` coinciden con el código de la API. */
 export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
@@ -167,6 +172,7 @@ export const ESTADO_HTTP_ERROR_COMPRA: Record<CodigoErrorCompra, number> = {
   tope_aprobadores: 409,
   aprobador_no_encontrado: 404,
   proveedor_sin_contacto: 409,
+  sin_forma_de_pago: 409,
 };
 
 export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
@@ -224,6 +230,7 @@ export const MENSAJE_ERROR_COMPRA: Record<CodigoErrorCompra, string> = {
   aprobador_no_encontrado: "No encontramos ese aprobador externo: recarga la pantalla.",
   // Genérico: el texto con el nombre del proveedor lo arma `mensajeProveedorSinContacto` (contacto-proveedor.ts).
   proveedor_sin_contacto: "El proveedor no tiene un contacto con teléfono y correo. Complétalo y vuelve a intentarlo.",
+  sin_forma_de_pago: "La compra no tiene forma de pago: complétala antes de emitir la OC.",
 };
 
 /** `motivo` de `editar_oc_compra` → código de la API (el mismo texto; `no_editable` ya existe). */
@@ -435,6 +442,12 @@ export type CompraApi = {
     enviar_sa_correo?: boolean;
     /** 08h §12: «Registrar aprobación / devolución de SA (por correo)…» (los mismos; el comprador nunca, R-36). */
     registrar_sa_correo?: boolean;
+    /** 08p (§5.1): «Editar / Completar forma de pago» (`puedeEditarPagos`). Opcionales en el tipo por los fixtures; la API los manda siempre. */
+    editar_pagos?: boolean;
+    /** 08p: «Marcar pagado» en las partes sin pagar (los cuatro roles, compra con OC emitida, también cancelada después de la OC). */
+    marcar_pagado?: boolean;
+    /** 08p: «Desmarcar» en las partes pagadas (admin, planner y gerente de compras). */
+    desmarcar_pagado?: boolean;
   };
   /**
    * 08h §12.3.5: el correo a SA de la ronda vigente. Solo en «Aprobación JPA» con algún SA externo; `null` en el resto. `envios = 0` es «Correo a
@@ -458,6 +471,15 @@ export type CompraApi = {
   linea_de_tiempo: TramoLineaTiempoApi[];
   /** El hito más urgente de la compra (§3.3); nulo si todos sus tramos están completos. */
   proximo_hito: ProximoHitoCompraApi | null;
+  /**
+   * 08p (§3.2): la forma de pago resumida (modalidad, cuadre, avisos). `modalidad = null` / `cuadre = "sin_forma_pago"` = «Sin forma de pago».
+   * Opcional en el tipo por los fixtures; la API la manda siempre (lista y detalle).
+   */
+  forma_pago?: FormaPagoApi;
+  /** 08p: las partes, ordenadas (§2.2). Solo en el detalle y en las escrituras de una compra; la lista no las trae. */
+  pagos?: PagoApi[];
+  /** 08p: la versión de la forma de pago (`PUT …/pagos` la lleva; `409 pagos_cambio` si ya no es la vigente). La API la manda siempre. */
+  pagos_revision?: number;
 };
 
 // ─── Etapas (08h §2.4, §3.2) ───
@@ -679,6 +701,13 @@ export type VistaPreviaConfirmarApi = {
    * compra está exenta. La vista previa no falla por esto: lo informa, como `sin_aprobacion` y `oc_requerida`.
    */
   proveedor_sin_contacto: { id: string; nombre: string } | null;
+  /**
+   * 08p (§3.2): `true` si la compra no tiene ninguna parte de pago (emitir respondería `409 sin_forma_de_pago`). El cuadre NO bloquea: si no
+   * cuadra, `forma_pago.avisos` trae `pagos_no_cuadran`. Opcionales en el tipo por los fixtures; la API los manda siempre.
+   */
+  sin_forma_de_pago?: boolean;
+  forma_pago?: FormaPagoApi;
+  pagos?: PagoApi[];
 };
 
 /** Avisos de una edición (08 §7 y 08g §3.2). `clave_otro_proveedor`: se cambió el proveedor de una compra con líneas importadas. */
@@ -687,7 +716,12 @@ export type AvisoEdicion = "vuelve_a_confirmada" | "reparto_actualizado" | "rece
 export type RespuestaEdicionApi = {
   compra: CompraApi;
   avisos_edicion: AvisoEdicion[];
-  detalle_avisos: { recepciones_reclasificadas?: { periodo: Mes; unidades: number }[]; reparto_actualizado?: { de: number | null; a: number } };
+  detalle_avisos: {
+    recepciones_reclasificadas?: { periodo: Mes; unidades: number }[];
+    reparto_actualizado?: { de: number | null; a: number };
+    /** 08p (§3.2): cambió la moneda y la compra tiene partes de pago: `texto` = `TEXTO_MONEDA_CON_PAGOS` (las partes conservan sus cifras). */
+    moneda_sin_conversion?: { con_pagos: true; texto: string };
+  };
   /** Avisos de la línea guardada (`sin_reparto`, `miembro_resuelto`, `entrega_pasada`, `directo_*`). Vacío en la cabecera. */
   avisos: AvisoCapturaApi[];
   /** La línea agregada, editada o quitada (rutas de líneas). */
@@ -934,7 +968,15 @@ export type ReporteImportacionComprasApi = {
   celdas_corregidas?: CeldaCorregidaApi[];
   /** 08n (§3.1): cuántas líneas llevan el aviso `fecha_leida_como_mes` (la pantalla lo resume en una línea). Siempre presente. */
   resumen?: { fechas_leidas_como_mes: number };
+  /**
+   * 08p (§3.7): solo al aplicar, las compras CREADAS o CON LÍNEAS NUEVAS en esta importación que quedaron sin ninguna parte de pago (para
+   * «N compras quedaron sin forma de pago» con su enlace «Completar»). Vacío en la vista previa. Opcional en el tipo por los fixtures.
+   */
+  sin_forma_de_pago?: SinFormaDePagoImportacionApi[];
 };
+
+/** 08p: una compra que la importación dejó sin forma de pago. */
+export type SinFormaDePagoImportacionApi = { compra_id: string; numero: string; proveedor: string; referencia: string; etapa: EtapaCompra };
 
 // ─── 08n: correcciones en pantalla del importador (§3.2 a §3.5) ───
 
@@ -1014,6 +1056,214 @@ export type CorreccionDescartadaApi = { clave: string; campo: CampoCorregible; d
 /** Una celda que el servidor reescribió (I7): fila del archivo, columna (`CAMPOS_COMPRAS`) y el valor nuevo. Solo las que cambiaron. */
 export type CeldaCorregidaApi = { fila: number; campo: CampoArchivoCompra; valor: string };
 
+// ─── Forma de pago y hoja «Pagos comprometidos» (ficha 08p, §3) ───
+//
+//   PUT  /api/compras/[id]/pagos                      → RespuestaGuardarPagosApi   (requireUser; cuerpo GuardarPagosCuerpo)
+//   POST /api/compras/[id]/pagos/[pagoId]/pagado      → RespuestaMarcarPagoApi     (requireUser; cuerpo MarcarPagoCuerpo)
+//   POST /api/compras/[id]/pagos/[pagoId]/desmarcar   → RespuestaDesmarcarPagoApi  (requirePlanner; cuerpo DesmarcarPagoCuerpo)
+//   GET  /api/compras/pagos                           → HojaPagosApi               (requireUser)
+// Montos como `number` con dos decimales, en la moneda de la compra, y LO QUE SE GIRA al proveedor (con IGV si `con_igv`); fechas `aaaa-mm-dd`.
+// Errores `{ error, codigo }` con `CodigoErrorPago` (su estado en `ESTADO_HTTP_ERROR_PAGO`).
+
+/** Estado de una parte: `vencido` = sin pagar con `fecha` anterior a hoy (Lima). */
+export type EstadoPago = "pagado" | "vencido" | "por_pagar";
+
+/** Una parte de la forma de pago, en el orden de lectura (`fecha`, tipo adelanto · contado · crédito, alta, id). */
+export type PagoApi = {
+  id: string;
+  tipo: TipoPago;
+  /** Posición dentro de su tipo y cuántas hay de ese tipo: «Crédito 2 de 3». */
+  parte: number;
+  partes_del_tipo: number;
+  /** Fecha probable de pago. */
+  fecha: string;
+  monto: number;
+  nota: string | null;
+  /** `null` = sin pagar. `el` es la fecha real del pago; `por_nombre`, quién lo marcó (de `perfiles`). */
+  pagado: { el: string; por_nombre: string | null; registrado_at: string } | null;
+  estado: EstadoPago;
+};
+
+/** Resultado del cuadre (§5.2), en este orden de prioridad. Solo informa: nunca bloquea. */
+export type CuadrePago = "cuadra" | "no_cuadra" | "sin_costo" | "sin_lineas" | "sin_igv" | "sin_forma_pago";
+
+/** Avisos de la E1 (§5.3), calculados al leer y nunca guardados. Los de fecha contra las llegadas llegan con la E2. */
+export type CodigoAvisoPago = "pago_en_pasado" | "pagos_no_cuadran" | "costo_incompleto" | "igv_no_disponible";
+
+/** Un aviso con su texto ya armado. `pago_id` solo en los de una parte (`pago_en_pasado`). */
+export type AvisoPagoApi = { codigo: CodigoAvisoPago; pago_id: string | null; texto: string };
+
+export type FormaPagoApi = {
+  /** `null` = sin forma de pago (ninguna parte). */
+  modalidad: ModalidadPago | null;
+  partes: { adelanto: number; contado: number; credito: number };
+  /** La casilla «Pagos con IGV» de la compra. */
+  con_igv: boolean;
+  /** El IGV de M15 vigente usado en el cálculo (`null` si no hay versión). */
+  igv_pct: number | null;
+  /** Σ montos de todas las partes (pagadas o no). */
+  total_pagos: number;
+  /** Σ (unidades − canceladas) × costo de las líneas activas, SIN IGV; `null` si ninguna línea activa tiene costo. */
+  costo_vigente: number | null;
+  /** `costo_vigente × (1 + igv_pct/100)` si `con_igv`, o `costo_vigente`; a 2 decimales. `null` si no se puede calcular. */
+  valor_para_pagar: number | null;
+  /** Todas las líneas activas tienen costo. */
+  valor_completo: boolean;
+  /** Líneas activas sin costo (para «Falta el costo de N líneas»). */
+  lineas_sin_costo: number;
+  cuadre: CuadrePago;
+  /** `total_pagos − valor_para_pagar`, solo con `cuadra` o `no_cuadra`. */
+  diferencia: number | null;
+  /** `diferencia / valor_para_pagar × 100`, a 1 decimal; `null` si no se compara o el valor es 0. */
+  diferencia_pct: number | null;
+  avisos: AvisoPagoApi[];
+};
+
+/** Una parte en la hoja: la parte con su compra y el mes donde cae. */
+export type PagoHojaApi = PagoApi & {
+  compra: {
+    id: string;
+    numero: string;
+    /** `null` = «OC —» (la compra no tiene número de OC registrado). */
+    numero_oc: string | null;
+    etapa: EtapaCompra;
+    /** OC emitida y viva (`confirmada` o `recibida`): firme. Lo demás es «sin OC emitida» (criterio de la 08o). */
+    firme: boolean;
+    cancelada: boolean;
+    moneda: Moneda;
+    proveedor: { id: string; nombre: string; es_intercompany: boolean };
+    /** `compras.usuario_nombre`: quién la registró (M11). */
+    registrada_por: string | null;
+    /** «Mis compras» (`compraEsMia`): un filtro, nunca un permiso. */
+    mia: boolean;
+    con_igv: boolean;
+    cuadre: CuadrePago;
+    puede_marcar: boolean;
+    puede_desmarcar: boolean;
+  };
+  /** `aaaa-mm` de `fecha` (o de `pagado.el` si está pagada). */
+  mes: Mes;
+  /** Los de la parte (`pago_en_pasado`) y los de su compra (`pagos_no_cuadran`, `costo_incompleto`, `igv_no_disponible`). */
+  avisos: CodigoAvisoPago[];
+};
+
+/** Una compra no cancelada sin ninguna parte: el aviso «N compras no tienen forma de pago» de la hoja. */
+export type SinFormaPagoHojaApi = {
+  compra_id: string;
+  numero: string;
+  numero_oc: string | null;
+  etapa: EtapaCompra;
+  firme: boolean;
+  proveedor: string;
+  moneda: Moneda;
+  /** Con la casilla que tenga la compra (falsa si nunca tuvo partes): en las compras sin forma de pago es el costo vigente SIN IGV. */
+  valor_para_pagar: number | null;
+  mia: boolean;
+};
+
+/** `GET /api/compras/pagos` (E1): las partes SIN PAGAR de las compras no canceladas y las compras sin forma de pago. */
+export type HojaPagosApi = {
+  /** Fecha de Lima con la que se calcularon `estado` y los avisos. */
+  hoy: string;
+  pagos: PagoHojaApi[];
+  sin_forma_pago: SinFormaPagoHojaApi[];
+};
+
+/** Cuerpo de una parte (`parteSchema`): sin `id` se crea; con `id`, se actualiza la guardada. */
+export type ParteCuerpo = { id?: string; tipo: TipoPago; fecha: string; monto: number; nota?: string | null };
+
+/** `PUT /api/compras/[id]/pagos`: la lista COMPLETA (una parte guardada que no viene se borra; una pagada no se cambia ni se quita). */
+export type GuardarPagosCuerpo = { pagos_revision: number; pagos_con_igv: boolean; pagos: ParteCuerpo[]; motivo?: string | null };
+/** `POST …/pagado`: `esperado` es la fecha y el monto de la parte tal como se vieron (`409 pago_cambio` si cambiaron). */
+export type MarcarPagoCuerpo = { fecha: string; esperado: { fecha: string; monto: number } };
+/** `POST …/desmarcar`. */
+export type DesmarcarPagoCuerpo = { motivo: string; esperado: { fecha: string; monto: number } };
+
+export type RespuestaGuardarPagosApi = { compra_id: string; pagos_revision: number; pagos: PagoApi[]; forma_pago: FormaPagoApi };
+export type RespuestaMarcarPagoApi = { compra_id: string; pagos_revision: number; pago: PagoApi; forma_pago: FormaPagoApi; puede_desmarcar: boolean };
+export type RespuestaDesmarcarPagoApi = { compra_id: string; pagos_revision: number; pago: PagoApi; forma_pago: FormaPagoApi };
+
+/** Códigos de error de las rutas de pagos (y de `POST /api/compras`, que crea con pagos). */
+export type CodigoErrorPago =
+  | "datos_invalidos"
+  | "modalidad_no_admitida"
+  | "sin_permiso"
+  | "solo_borrador_propio"
+  | "compra_no_encontrada"
+  | "pagos_cambio"
+  | "compra_cancelada"
+  | "en_aprobacion"
+  | "motivo_requerido"
+  | "pago_pagado"
+  | "pagado_no_admitido"
+  | "pagos_invalidos"
+  | "pago_no_encontrado"
+  | "sin_oc_emitida"
+  | "pago_cambio"
+  | "ya_pagado"
+  | "no_pagado"
+  | "fecha_invalida"
+  | "sin_forma_de_pago";
+
+export const ESTADO_HTTP_ERROR_PAGO: Record<CodigoErrorPago, number> = {
+  datos_invalidos: 400,
+  modalidad_no_admitida: 400,
+  sin_permiso: 403,
+  solo_borrador_propio: 403,
+  compra_no_encontrada: 404,
+  pagos_cambio: 409,
+  compra_cancelada: 409,
+  en_aprobacion: 409,
+  motivo_requerido: 409,
+  pago_pagado: 409,
+  pagado_no_admitido: 400,
+  pagos_invalidos: 400,
+  pago_no_encontrado: 404,
+  sin_oc_emitida: 409,
+  pago_cambio: 409,
+  ya_pagado: 409,
+  no_pagado: 409,
+  fecha_invalida: 400,
+  sin_forma_de_pago: 409,
+};
+
+export const MENSAJE_ERROR_PAGO: Record<CodigoErrorPago, string> = {
+  datos_invalidos: "Revisa la forma de pago: indica si los pagos llevan IGV.",
+  modalidad_no_admitida: "Esa combinación de pagos no está admitida: usa adelanto, contado, crédito, adelanto + contado o adelanto + crédito.",
+  sin_permiso: "Tu usuario no puede cambiar la forma de pago de esta compra.",
+  solo_borrador_propio: "Solo puedes cambiar la forma de pago de tus propios borradores. Para esta compra, pide el cambio a un planner.",
+  compra_no_encontrada: "No encontramos esa compra.",
+  pagos_cambio: "Alguien cambió la forma de pago mientras la mirabas: recarga la compra.",
+  compra_cancelada: "La compra está cancelada: su forma de pago ya no se cambia.",
+  en_aprobacion: "La compra está en aprobación y ya tiene forma de pago: para cambiarla, devuélvela a negociación.",
+  motivo_requerido: "Esta compra ya tiene la OC emitida: escribe el motivo del cambio.",
+  pago_pagado: "Esa parte ya está marcada como pagada: no se cambia ni se quita. Para cambiarla, que admin, planner o gerente la desmarquen.",
+  pagado_no_admitido: "La marca de pagado no se escribe al guardar la forma de pago: usa «Marcar pagado» en cada parte.",
+  pagos_invalidos: "Revisa las partes: cada una necesita tipo, una fecha válida y un monto mayor que 0 con dos decimales a lo sumo (hasta 24 partes).",
+  pago_no_encontrado: "No encontramos esa parte de pago en esta compra: recarga la compra.",
+  sin_oc_emitida: "Solo se marcan como pagadas las partes de una compra con la OC emitida.",
+  pago_cambio: "Alguien cambió esa parte mientras la mirabas: recarga la compra.",
+  ya_pagado: "Esa parte ya está marcada como pagada.",
+  no_pagado: "Esa parte no está marcada como pagada.",
+  fecha_invalida: "La fecha del pago no puede ser futura ni anterior a 2020.",
+  sin_forma_de_pago: "La compra no tiene forma de pago: complétala antes de emitir la OC.",
+};
+
+/** Lo que el aviso `moneda_sin_conversion` dice además cuando la compra tiene partes de pago (§3.2). */
+export const TEXTO_MONEDA_CON_PAGOS = "Los pagos conservan sus cifras: revísalos.";
+
+export const ETIQUETA_TIPO_PAGO: Record<TipoPago, string> = { adelanto: "Adelanto", contado: "Contado", credito: "Crédito" };
+
+export const ETIQUETA_MODALIDAD_PAGO: Record<ModalidadPago, string> = {
+  adelanto: "Adelanto",
+  contado: "Contado",
+  credito: "Crédito",
+  adelanto_contado: "Adelanto + contado",
+  adelanto_credito: "Adelanto + crédito",
+};
+
+export const ETIQUETA_ESTADO_PAGO: Record<EstadoPago, string> = { pagado: "Pagado", vencido: "Vencido", por_pagar: "Por pagar" };
+
 // ─── Cuerpos de petición (tipos de pantalla; los esquemas están en `esquemas.ts`) ───
 
 export type RecepcionCuerpo = { linea_id: string; recibida_periodo: Mes; unidades: number; fecha_recepcion: string; nota?: string };
@@ -1063,4 +1313,8 @@ export const ETIQUETA_ACCION_EVENTO: Record<AccionEvento, string> = {
   reprogramar_suelta: "Reprogramó la llegada sin embarque",
   cambiar_etapa: "Cambió la etapa de la compra",
   enviar_sa_correo: "Correo a SA",
+  definir_pagos: "Definió la forma de pago",
+  editar_pagos: "Editó la forma de pago",
+  marcar_pago: "Marcó un pago como pagado",
+  desmarcar_pago: "Quitó la marca de pagado",
 };

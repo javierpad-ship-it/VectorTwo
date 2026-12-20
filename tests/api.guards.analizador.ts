@@ -353,6 +353,10 @@ export const ESCRITURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/[id]/lineas/route.ts#POST", // 08g, D-08g-1 y decisión 109 (agregar línea: el comprador, solo a sus borradores)
   "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#PATCH", // 08g, D-08g-1 y decisión 109 (editar línea: el comprador, solo en sus borradores)
   "src/app/api/compras/[id]/lineas/[lineaId]/route.ts#DELETE", // 08g, D-08g-1 y decisión 109 (quitar línea: el comprador, solo de sus borradores)
+  // 08p §3.3 y §3.4: la forma de pago. Los cuatro roles la guardan (el comprador, solo en su borrador: `puedeEditarPagos` y la función SQL
+  // bajo candado) y marcan una parte como pagada en una compra con la OC emitida. Desmarcar sigue en requirePlanner.
+  "src/app/api/compras/[id]/pagos/route.ts#PUT", // 08p, decisión 575
+  "src/app/api/compras/[id]/pagos/[pagoId]/pagado/route.ts#POST", // 08p, decisión 576
   // SEG 1, decisión 509: «Mi cuenta», cada persona cambia SU propia contraseña (los cuatro roles); pide la actual y frena a 5 por 15 minutos.
   "src/app/api/cuenta/clave/route.ts#POST",
   // 08n §3.3, decisión 541 (matiza M2): alta rápida de marcas para los cuatro roles, solo nombre y agrupación, con freno de 30 cada 10 minutos.
@@ -385,6 +389,7 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/proveedores/[id]/route.ts#GET", // 08c
   "src/app/api/compras/proveedores/[id]/historial/route.ts#GET", // 08c, decisión 103
   "src/app/api/compras/route.ts#GET",
+  "src/app/api/compras/pagos/route.ts#GET", // 08p §3.6, decisión 578 (hoja «Pagos comprometidos»: los cuatro roles)
   "src/app/api/compras/viajes/[id]/route.ts#GET",
   "src/app/api/compras/viajes/route.ts#GET",
   "src/app/api/equivalencias/route.ts#GET",

@@ -49,6 +49,9 @@ import {
   subflujoDe,
 } from "./compras.hueco-compra.fixture";
 
+/** 08p: la forma de pago de «Guardar» (obligatoria desde el borrador). */
+const FORMA_PAGO = { pagos_con_igv: false, pagos: [{ tipo: "contado" as const, fecha: "2026-12-30", monto: 100 }] };
+
 /** Ficha 08i (recorrido «hueco → compra»): reglas R-1 a R-12 sobre la lógica pura de `vista-hueco-compra.ts`. Datos sintéticos. */
 
 const cat = catalogoHueco();
@@ -69,8 +72,8 @@ describe("R-1 · el contexto no da permisos ni viaja a la API", () => {
     expect(a.cuerpo).not.toBeNull();
     expect(a.cuerpo).toEqual(b.cuerpo);
     const cab = { ...cabeceraVacia(FECHA_COMPRA, ""), proveedorId: PROVEEDOR.norte };
-    const cuerpo = validarNuevaCompra(cab, [a.cuerpo!]).cuerpo;
-    expect(cuerpo).toEqual(validarNuevaCompra(cab, [b.cuerpo!]).cuerpo);
+    const cuerpo = validarNuevaCompra(cab, [a.cuerpo!], FORMA_PAGO).cuerpo;
+    expect(cuerpo).toEqual(validarNuevaCompra(cab, [b.cuerpo!], FORMA_PAGO).cuerpo);
     expect(crearCompraSchema.safeParse(cuerpo).success).toBe(true);
     expect(JSON.stringify(cuerpo)).not.toMatch(/hueco|volver/);
   });
@@ -443,14 +446,14 @@ describe("R-10 · nunca bloquea", () => {
   it("ningún estado del recuadro cambia el cuerpo ni la validación de «Guardar»", () => {
     const cab = { ...cabeceraVacia(FECHA_COMPRA, ""), proveedorId: PROVEEDOR.norte };
     const linea = validarLinea(lineaHueco({ unidades: "1500", mes: "2027-01" }), cat, { nueva: true }).cuerpo!;
-    // La validación de la compra no recibe el contexto ni la referencia: su firma es la cabecera y las líneas.
+    // La validación de la compra no recibe el contexto ni la referencia: su firma es la cabecera, las líneas y (08p, opcional) la forma de pago.
     expect(validarNuevaCompra.length).toBe(2);
-    const cuerpo = validarNuevaCompra(cab, [linea]);
+    const cuerpo = validarNuevaCompra(cab, [linea], FORMA_PAGO);
     expect(cuerpo.errores).toEqual({});
     // Aunque la compra sobre (cubre y sobran), las compras sin confirmar cubran o el saldo haya cambiado, la línea es la misma.
     const a = aporteAlHueco(ref({ posibles: { "2027-01": 1200 } }), [lineaHueco({ unidades: "1500", mes: "2027-01" })], contextoDenim({ saldoVisto: 5 }), cat);
     expect(a.sobranteTramo).toBeGreaterThan(0);
-    expect(validarNuevaCompra(cab, [linea])).toEqual(cuerpo);
+    expect(validarNuevaCompra(cab, [linea], FORMA_PAGO)).toEqual(cuerpo);
   });
 });
 

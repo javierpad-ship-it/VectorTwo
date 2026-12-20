@@ -74,9 +74,12 @@ import {
   rpcReservarEnvioSa,
   rpcRegistrarRespuestaSa,
   leerComprasConOc,
+  leerFormaPagoDeCompras,
+  leerIgvVigente,
+  rpcCrearCompraConPagos,
+  type PagoDb,
   rpcCancelarCompra,
   rpcConfirmarCompra,
-  rpcCrearCompra,
   rpcEditarCompra,
   rpcEditarOcCompra,
   rpcGuardarLinea,
@@ -174,6 +177,7 @@ import {
 } from "./etapas";
 import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, mensajeOcGuardadaSinEmitir, normalizarOc, ocAlEmitir } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
+import { calcularFormaPago, errorDeMotivoPago, errorDePagoDb, pagosApi, type ErrorPago } from "./pagos";
 import {
   compraExentaDeContacto,
   exigeContactoProveedor,
@@ -267,6 +271,8 @@ import {
   type EtapaCambioApi,
   type RespuestaEtapaApi,
   type ResumenAprobacionesApi,
+  type SinFormaDePagoImportacionApi,
+  TEXTO_MONEDA_CON_PAGOS,
 } from "./tipos-api";
 
 /**
@@ -369,6 +375,19 @@ export async function kPrimaDe(d: Db): Promise<Salida<Mes | null>> {
   return listo(hastaPorDefecto(r.data, hoyLima()));
 }
 
+/** Lo que decide «Mis compras» (`compraEsMia`) para `usuario`: sus combinaciones género × mundo (M1b) y el índice GML → género y mundo. */
+export type ContextoMisCompras = { combinaciones: { genero_id: string; mundo_id: string }[]; nodos: ReadonlyMap<string, NodoGeneroMundo> };
+
+/** 08p: «Mis compras» para la hoja de pagos, con la caché corta del catálogo (la misma regla que el Registro). */
+export async function contextoMisCompras(d: Db, usuario: UsuarioCompras): Promise<Salida<ContextoMisCompras>> {
+  const c = await catalogoDeLectura(d);
+  if (c.respuesta) return falla(c.respuesta);
+  return listo({
+    combinaciones: c.data.leido.asignaciones.filter((a) => a.perfil_id === usuario.id).map((a) => ({ genero_id: a.genero_id, mundo_id: a.mundo_id })),
+    nodos: c.data.nodoGeneroMundo,
+  });
+}
+
 /** Los nombres que necesitan los agrupadores para rotular líneas (ruta del nodo, marca, agrupación, equivalencia), con la caché corta del catálogo. */
 export type NombresCatalogo = {
   marcas: ReadonlyMap<string, string>;
@@ -418,6 +437,8 @@ type ContextoLectura = {
   sa_externo: boolean;
   /** 08h §12: compra → sus envíos del correo a SA (eventos `enviar_sa_correo`); solo de las compras en «Aprobación JPA». */
   enviosSa: ReadonlyMap<string, EnvioSaRegistrado[]>;
+  /** 08p: el IGV vigente de M15 (`null` si no hay versión): el «Valor para pagar» de las compras con «Pagos con IGV». */
+  igv_pct: number | null;
 };
 
 type AgrupadoresIndexados = {
@@ -470,7 +491,7 @@ async function armarContexto(
   marcasDeLotes: readonly string[],
   comprasEnJpa: readonly string[] = [],
 ): Promise<Salida<ContextoLectura>> {
-  const [catalogo, k, temporadas, vigentes, agrupadores, aprobadores, jpa, envios] = await Promise.all([
+  const [catalogo, k, temporadas, vigentes, agrupadores, aprobadores, jpa, envios, igv] = await Promise.all([
     catalogoDeLectura(d),
     flujo ? Promise.resolve(listo<Mes | null>(flujo.k_prima)) : kPrimaDe(d),
     leerTemporadasConfiguradas(d),
@@ -479,6 +500,7 @@ async function armarContexto(
     leerAprobadores(d),
     comprasEnJpa.length === 0 ? Promise.resolve({ data: [], error: null }) : leerAprobacionesJpa(d, comprasEnJpa),
     comprasEnJpa.length === 0 ? Promise.resolve({ data: [], error: null }) : leerEnviosSa(d, comprasEnJpa),
+    leerIgvVigente(d),
   ]);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
   if (k.respuesta) return falla(k.respuesta);
@@ -488,7 +510,9 @@ async function armarContexto(
   if (aprobadores.error) return fallaDb(aprobadores.error, "compras: leer los aprobadores");
   if (jpa.error) return fallaDb(jpa.error, "compras: leer las aprobaciones JPA");
   if (envios.error) return fallaDb(envios.error, "compras: leer los envíos del correo a SA");
+  if (igv.error) return fallaDb(igv.error, "compras: leer el IGV vigente");
   return listo({
+    igv_pct: igv.data,
     aprobadores: designacionesDe(aprobadores.data.perfiles),
     sa_externo: externosSaActivos(aprobadores.data).length > 0,
     enviosSa: enviosPorCompra(envios.data),
@@ -711,6 +735,10 @@ type PartesCompra = {
   fotos_en_cancelada?: ReadonlyMap<string, number>;
   /** 08h: historial de etapas (solo el detalle; en la lista `etapas` va `[]`). */
   etapas?: EtapaCambioDb[] | null;
+  /** 08p: las partes de pago de la compra (sin ellas, «Sin forma de pago»). */
+  pagos?: readonly PagoDb[];
+  /** 08p: incluir la lista `pagos` (el detalle y las escrituras; la lista solo trae `forma_pago`). */
+  con_pagos?: boolean;
 };
 
 export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi {
@@ -735,6 +763,17 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
   const tiempo = tiempoDeCompra({ fecha_compra: compra.fecha_compra, entregas: lineas.flatMap((l) => l.entregas) }, ctx.agrupadores?.tiempo ?? INDICE_VACIO, ctx.hoy);
   const tiempoCompra = estado === "cancelada" ? { ...tiempo, proximo_hito: null } : tiempo;
   const etapa = etapaDeCompra({ estado, etapa: compra.etapa, confirmada_at: compra.confirmada_at, origen: compra.origen });
+  // 08p: la forma de pago se arma con las líneas ACTIVAS guardadas (unidades vigentes, §2.6) y el IGV vigente de M15.
+  const partesPago = p.pagos ?? [];
+  const formaPago = calcularFormaPago({
+    partes: partesPago,
+    con_igv: compra.pagos_con_igv === true,
+    igv_pct: ctx.igv_pct,
+    lineas: activas.map((l) => ({ activo: true, unidades: l.unidades, unidades_canceladas: l.unidades_canceladas, costo_unitario: l.costo_unitario })),
+    etapa,
+    moneda: compra.moneda === "USD" ? "USD" : "PEN",
+    hoy: ctx.hoy,
+  });
   return {
     id: compra.id,
     numero: compra.numero,
@@ -764,7 +803,7 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
     sin_aprobacion: compra.sin_aprobacion === true,
     paso_pendiente: pasoPendiente(etapa),
     puede: puede(
-      { estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length, perfil_id: compra.perfil_id, etapa },
+      { estado, cancelada_at: compra.cancelada_at, unidades_recibidas: recibidas, lineas_activas: activas.length, perfil_id: compra.perfil_id, etapa, partes_pago: partesPago.length },
       { rol: ctx.rol, id: ctx.perfil_id },
       // `aplicar_reparto` queda fuera de la 08g (§7: no hay ruta todavía), así que se apaga aunque `0_13_1` lo traiga en `true`.
       {
@@ -780,6 +819,9 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
     ...(ctx.agrupadores ? { viaje: compra.viaje_id ? (ctx.agrupadores.viajes.get(compra.viaje_id) ?? null) : null } : {}),
     numero_oc: compra.numero_oc ?? null,
     ...tiempoCompra,
+    forma_pago: formaPago,
+    ...(p.con_pagos ? { pagos: pagosApi(partesPago, ctx.hoy) } : {}),
+    pagos_revision: typeof compra.pagos_revision === "number" ? compra.pagos_revision : 0,
   };
 }
 
@@ -858,6 +900,7 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
   const entregas = agrupar(datos.data.entregas, (e) => e.linea_id);
   const recepciones = agrupar(datos.data.recepciones, (r) => r.linea_id);
   const repartos = agrupar(datos.data.repartos, (r) => r.linea_id);
+  const pagosDe = agrupar(datos.data.pagos ?? [], (x) => x.compra_id);
   const proveedores = new Map(datos.data.proveedores.map((p) => [p.id, p]));
 
   const salida: CompraApi[] = [];
@@ -865,8 +908,21 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
     if (q.estado !== undefined && compra.estado !== q.estado) continue;
     if (q.proveedor_id !== undefined && compra.proveedor_id !== q.proveedor_id) continue;
     if (q.origen !== undefined && compra.origen !== q.origen) continue;
+    // 08p: «Sin forma de pago» = ninguna parte, en una compra no cancelada (a una cancelada ya no se le exige, §2.5).
+    if (q.forma_pago === "sin" && (compra.estado === "cancelada" || (pagosDe.get(compra.id)?.length ?? 0) > 0)) continue;
     const api = armarCompraApi(
-      { compra, proveedor: proveedores.get(compra.proveedor_id) ?? null, contacto_compras: contactoCompras(compra.proveedor_id), lineas: lineasDe.get(compra.id) ?? [], entregas, recepciones, repartos, eventos: null, etapas: etapasDe.get(compra.id) ?? null },
+      {
+        compra,
+        proveedor: proveedores.get(compra.proveedor_id) ?? null,
+        contacto_compras: contactoCompras(compra.proveedor_id),
+        lineas: lineasDe.get(compra.id) ?? [],
+        entregas,
+        recepciones,
+        repartos,
+        eventos: null,
+        etapas: etapasDe.get(compra.id) ?? null,
+        pagos: pagosDe.get(compra.id) ?? [],
+      },
       ctx.data
     );
     if (!cumpleFiltros(api, datos.data, q, ctx.data)) continue;
@@ -958,7 +1014,21 @@ async function armarDeDatos(d: Db, usuario: UsuarioCompras, datos: DatosDeCompra
   }
   return listo(
     armarCompraApi(
-      { compra: datos.compra, proveedor: datos.proveedor, contacto_compras: tieneContactoParaCompras(contactos.data), lineas: datos.lineas, entregas: agrupar(datos.entregas, (e) => e.linea_id), recepciones: agrupar(datos.recepciones, (r) => r.linea_id), repartos: agrupar(datos.repartos, (r) => r.linea_id), eventos, fotos: agrupar(datos.fotos, (f) => f.linea_id), fotos_en_cancelada: datos.fotos_en_cancelada, etapas },
+      {
+        compra: datos.compra,
+        proveedor: datos.proveedor,
+        contacto_compras: tieneContactoParaCompras(contactos.data),
+        lineas: datos.lineas,
+        entregas: agrupar(datos.entregas, (e) => e.linea_id),
+        recepciones: agrupar(datos.recepciones, (r) => r.linea_id),
+        repartos: agrupar(datos.repartos, (r) => r.linea_id),
+        eventos,
+        fotos: agrupar(datos.fotos, (f) => f.linea_id),
+        fotos_en_cancelada: datos.fotos_en_cancelada,
+        etapas,
+        pagos: datos.pagos ?? [],
+        con_pagos: true,
+      },
       ctx.data
     )
   );
@@ -1428,7 +1498,29 @@ export async function importarCompras(
   for (const r of respuestas) if (r.ok) numeros.set(r.clave, { id: r.compra_id, numero: r.numero });
   const aplicado = reporteAplicado(resultado, respuestas);
   const oc = reporteOcAplicada(aplicado.oc, resultado.ocs, ocs, numeros);
-  return listo({ ...aplicado, ...(oc === undefined ? {} : { oc }), agrupadores: filasAgrupador });
+  // 08p (§3.7): las compras creadas o con líneas nuevas que quedaron sin forma de pago (el importador de la E1 no la trae). Una falla de esta
+  // lectura no deshace nada: la importación ya quedó; la lista sale vacía y Registro sigue mostrando el chip «Sin forma de pago».
+  const sinForma = await sinFormaDePagoImportadas(d, resultado, aplicado.aplicadas);
+  return listo({ ...aplicado, ...(oc === undefined ? {} : { oc }), agrupadores: filasAgrupador, sin_forma_de_pago: sinForma });
+}
+
+/** 08p: de las compras aplicadas, las que no tienen ninguna parte de pago, con su etapa leída de la base. */
+async function sinFormaDePagoImportadas(d: Db, resultado: ResultadoPrevisualizacion, aplicadas: ReporteImportacionComprasApi["aplicadas"]): Promise<SinFormaDePagoImportacionApi[]> {
+  if (aplicadas.length === 0) return [];
+  const leido = await leerFormaPagoDeCompras(d, aplicadas.map((a) => a.compra_id));
+  if (leido.error) {
+    registrarErrorDb(leido.error, "compras: leer la forma de pago de las importadas");
+    return [];
+  }
+  const compras = new Map(leido.data.compras.map((c) => [c.id, c]));
+  const plan = new Map(resultado.compras.map((c) => [c.clave, c]));
+  return aplicadas.flatMap((a): SinFormaDePagoImportacionApi[] => {
+    if (leido.data.conPartes.has(a.compra_id)) return [];
+    const c = compras.get(a.compra_id);
+    const p = plan.get(a.clave);
+    const etapa = c ? etapaDeCompra({ estado: elegir(ESTADOS_COMPRA, c.estado, "borrador"), etapa: c.etapa, confirmada_at: c.confirmada_at, origen: c.origen }) : p?.estado === "confirmada" ? "oc_emitida" : "negociacion";
+    return [{ compra_id: a.compra_id, numero: a.numero, proveedor: p?.proveedor ?? "", referencia: p?.referencia ?? "", etapa }];
+  });
 }
 
 /**
@@ -1539,6 +1631,34 @@ function lineaActualDe(l: LineaDb, datos: Pick<DatosDeCompra, "entregas" | "rece
 
 const estadoDe = (c: CompraDb) => elegir(ESTADOS_COMPRA, c.estado, "confirmada");
 
+// ─── Forma de pago (08p): lo que comparten crear y `servicio-pagos.ts` ───
+
+/** Un error de pagos como respuesta (`{ error, codigo }` y, en `pago_pagado`, `pago_id`). */
+export const fallaPago = (e: ErrorPago): Salida<never> => falla(e.detalle ? errorConDetalle(e.mensaje, e.status, e.codigo, e.detalle) : errorConCodigo(e.mensaje, e.status, e.codigo));
+
+/**
+ * El rechazo de pagos de una llamada a `crear_compra_con_pagos` o `guardar_pagos_compra`: las excepciones `CP001`–`CP003` de
+ * `compra_escribir_pagos` y los motivos `{ ok: false }` propios de pagos. `null` si no es de pagos (lo traduce quien llama).
+ */
+export function errorDeRpcPago(r: RespuestaRpc): ErrorPago | null {
+  if (r.error) return errorDePagoDb(r.error.code, r.error.details);
+  const data = r.data;
+  if (data !== null && typeof data === "object" && !Array.isArray(data) && (data as Record<string, unknown>).ok === false) {
+    const motivo = (data as Record<string, unknown>).motivo;
+    // `crear_compra_con_pagos` solo añade `datos_invalidos` (casilla no booleana); el resto de sus `ok: false` son de `crear_compra`.
+    if (motivo === "datos_invalidos") return errorDeMotivoPago("datos_invalidos");
+  }
+  return null;
+}
+
+/** Las partes y la casilla como las recibe la base (`p_pagos`, `pagos_con_igv`): sin `id` al crear. */
+export function payloadFormaPago(f: { pagos_con_igv: boolean; pagos: readonly { id?: string; tipo: string; fecha: string; monto: number; nota: string | null }[] }, conIds: boolean) {
+  return {
+    pagos_con_igv: f.pagos_con_igv,
+    pagos: f.pagos.map((x) => ({ ...(conIds && x.id ? { id: x.id } : {}), tipo: x.tipo, fecha: x.fecha, monto: x.monto, nota: x.nota })),
+  };
+}
+
 /** La compra releída para la respuesta de una escritura (con su historial y `puede`). */
 async function releer(d: Db, usuario: UsuarioCompras, id: string, flujo: ProveedorDeFlujo | undefined): Promise<Salida<CompraApi>> {
   return leerCompra(d, usuario, id, flujo);
@@ -1577,7 +1697,12 @@ export async function crearCompra(
     { proveedor_id: cuerpo.proveedor_id, fecha_compra: cuerpo.fecha_compra, moneda: cuerpo.moneda, referencia: cuerpo.referencia, nota: cuerpo.nota, numero_oc: cuerpo.numero_oc, lineas },
     actorCaptura(usuario),
   );
-  const r = leerRpcCaptura(await rpcCrearCompra(d, args), "compras: crear la compra", cuerpo.numero_oc);
+  // 08p (R-13): la compra y su forma de pago en UNA transacción (`crear_compra_con_pagos`); si los pagos fallan, no queda compra. Al crear, las
+  // partes nunca llevan `id` (todas son nuevas).
+  const rpc = await rpcCrearCompraConPagos(d, { p_compra: { ...args.p_compra, ...payloadFormaPago(cuerpo, false) }, p_actor: args.p_actor });
+  const pago = errorDeRpcPago(rpc);
+  if (pago) return fallaPago(pago);
+  const r = leerRpcCaptura(rpc, "compras: crear la compra", cuerpo.numero_oc);
   if (r.respuesta) return falla(r.respuesta);
 
   if (cuerpo.viaje_id) {
@@ -1646,7 +1771,12 @@ export async function editarCompra(d: Db, usuario: UsuarioCompras, id: string, c
   if (r.respuesta) return falla(r.respuesta);
   const compra = await releer(d, usuario, id, flujo);
   if (compra.respuesta) return falla(compra.respuesta);
-  return listo({ compra: compra.data, ...respuestaEdicion({ avisos_edicion: [...cambio.avisos, ...avisosDeEstado(r.data.estado_anterior ?? estado, r.data.estado)] }) });
+  const respuesta = respuestaEdicion({ avisos_edicion: [...cambio.avisos, ...avisosDeEstado(r.data.estado_anterior ?? estado, r.data.estado)] });
+  // 08p (R-18): la moneda cambió y la compra tiene partes de pago: conservan sus cifras (no se convierten) y el aviso lo dice.
+  if (respuesta.avisos_edicion.includes("moneda_sin_conversion") && (previa.data.pagos ?? []).length > 0) {
+    respuesta.detalle_avisos.moneda_sin_conversion = { con_pagos: true, texto: TEXTO_MONEDA_CON_PAGOS };
+  }
+  return listo({ compra: compra.data, ...respuesta });
 }
 
 /**
@@ -1808,6 +1938,10 @@ async function planConfirmar(
   if (modo === "emitir" && oc.falta) return fallaCaptura("oc_requerida");
   const activas = previa.data.lineas.filter((l) => l.activo).sort((a, b) => ordinalDe(a) - ordinalDe(b) || comparar(a.created_at, b.created_at) || comparar(a.id, b.id));
   if (activas.length === 0) return fallaCaptura("sin_lineas");
+  // 08p (R-11): emitir la OC exige al menos una parte de pago, ANTES del RPC y de guardar la OC del diálogo; el cuadre NO bloquea. La vista
+  // previa no falla: lo informa en `sin_forma_de_pago` y muestra la forma de pago.
+  const partesPago = previa.data.pagos ?? [];
+  if (modo === "emitir" && partesPago.length === 0) return fallaCodigo("sin_forma_de_pago");
   // 08k (§3.5): después de `sin_lineas` y antes de `sin_reparto`, y ANTES de guardar la OC del diálogo (si no, quedaría una OC guardada sin
   // emitir). La vista previa no falla: lo informa en `proveedor_sin_contacto`.
   let proveedorSinContacto: VistaPreviaConfirmarApi["proveedor_sin_contacto"] = null;
@@ -1852,6 +1986,24 @@ async function planConfirmar(
     };
   }
   const periodos = lineas.flatMap((l) => l.entregas.map((e) => e.periodo)).sort();
+  let formaPago: Pick<VistaPreviaConfirmarApi, "forma_pago" | "pagos"> = {};
+  if (modo === "previa") {
+    const igv = await leerIgvVigente(d);
+    if (igv.error) return fallaDb(igv.error, "compras: leer el IGV vigente");
+    const hoy = hoyLima();
+    formaPago = {
+      forma_pago: calcularFormaPago({
+        partes: partesPago,
+        con_igv: c.pagos_con_igv === true,
+        igv_pct: igv.data,
+        lineas: activas,
+        etapa: etapaDeCompra({ estado, etapa: c.etapa }),
+        moneda: c.moneda === "USD" ? "USD" : "PEN",
+        hoy,
+      }),
+      pagos: pagosApi(partesPago, hoy),
+    };
+  }
   const avisos: AvisoCapturaApi[] = exceso.evaluado
     ? []
     : [{ aviso: "exceso_no_evaluado", linea: null, detalle: "No pudimos calcular el exceso: no hay proyección cerrada para el flujo. Se confirma igual." }];
@@ -1872,6 +2024,8 @@ async function planConfirmar(
       avisos,
       unidades: lineas.reduce((a, l) => a + l.unidades, 0),
       llegadas: periodos.length > 0 ? { desde: periodos[0], hasta: periodos[periodos.length - 1] } : null,
+      sin_forma_de_pago: partesPago.length === 0,
+      ...formaPago,
     },
   });
 }
@@ -1991,6 +2145,8 @@ export async function cambiarEtapa(
       revision: compra.revision,
       lineas_activas: activas.size,
       entregas: entregas.filter((e) => e.activo && activas.has(e.linea_id)).map((e) => ({ linea_id: e.linea_id, periodo: mesDe(e.periodo) })),
+      // 08p (R-10): proponer exige al menos una parte de pago; el cuadre no bloquea.
+      partes_pago: (previa.data.pagos ?? []).length,
     },
     { id: usuario.id, rol: usuario.rol },
     pedido,

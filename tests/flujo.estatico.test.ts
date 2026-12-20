@@ -77,6 +77,12 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/[id]/etapa/sa-correo/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/aprobadores/externos/route.ts", metodo: "POST", guard: "requireAdmin" },
   { ruta: "compras/aprobadores/externos/[aprobadorId]/route.ts", metodo: "DELETE", guard: "requireAdmin" },
+  // 08p (§3.3 a §3.6): la forma de pago la guardan los cuatro roles (el comprador, en su borrador; decisión 575) y cualquiera marca pagado en
+  // una compra con la OC emitida (decisión 576); desmarcar es de gestores; la hoja la leen todos (decisión 578).
+  { ruta: "compras/[id]/pagos/route.ts", metodo: "PUT", guard: "requireUser" },
+  { ruta: "compras/[id]/pagos/[pagoId]/pagado/route.ts", metodo: "POST", guard: "requireUser" },
+  { ruta: "compras/[id]/pagos/[pagoId]/desmarcar/route.ts", metodo: "POST", guard: "requirePlanner" },
+  { ruta: "compras/pagos/route.ts", metodo: "GET", guard: "requireUser" },
 ];
 /** Escrituras abiertas a los tres roles (el rol o la propiedad se deciden dentro). */
 const ESCRITURAS_REQUIRE_USER = new Set([
@@ -89,6 +95,8 @@ const ESCRITURAS_REQUIRE_USER = new Set([
   "compras/[id]/lineas/[lineaId]/route.ts DELETE",
   "compras/llegadas/reprogramar/route.ts POST", // 08e, decisión 252
   "compras/[id]/etapa/route.ts POST", // 08h: el permiso fino (dueño, designado, gestor) lo decide el servicio y la función
+  "compras/[id]/pagos/route.ts PUT", // 08p, decisión 575: `puedeEditarPagos` y la función bajo candado
+  "compras/[id]/pagos/[pagoId]/pagado/route.ts POST", // 08p, decisión 576: los cuatro roles, compra con la OC emitida
 ]);
 /** 08h: las escrituras de M8 con `requireAdmin`: designar aprobadores (decisión 286) y los aprobadores SA externos (§12). */
 const ESCRITURAS_REQUIRE_ADMIN = new Set([
@@ -107,7 +115,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 36 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b, 08h T2 y 08h §12 (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 40 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b, 08h T2, 08h §12 y 08p (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));
@@ -124,7 +132,7 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
     }
   });
 
-  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, reprogramar lo vencido de 08e y cambiar de etapa, 08h) y solo los aprobadores (designar y externos SA) usan requireAdmin", () => {
+  it("en M8 ninguna escritura usa requireUser (salvo importar, que decide el rol con `puedeImportar`, la OC, decisión 121, la captura de 08g, D-08g-1, reprogramar lo vencido de 08e, cambiar de etapa, 08h, y guardar la forma de pago y marcar pagado, 08p) y solo los aprobadores (designar y externos SA) usan requireAdmin", () => {
     for (const e of ESPERADAS.filter((x) => x.metodo !== "GET" && !ESCRITURAS_REQUIRE_USER.has(`${x.ruta} ${x.metodo}`) && !ESCRITURAS_REQUIRE_ADMIN.has(`${x.ruta} ${x.metodo}`))) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       const cuerpo = cuerpoDeFuncion(limpio, e.metodo) ?? "";
@@ -146,7 +154,7 @@ describe("rutas de M8: guards de la ficha (sección 7)", () => {
 
   it("los GET no escriben nada: no llaman a ninguna función de escritura de los servicios", () => {
     const escritoras =
-      /confirmarIngreso|quitarIngreso|cancelarCompra|importarCompras|guardarParametros|cerrarLlegadas|deshacerCierre|reprogramarLlegada|crearCompra|editarCompra|guardarLinea|quitarLinea|confirmarCompra/;
+      /confirmarIngreso|quitarIngreso|cancelarCompra|importarCompras|guardarParametros|cerrarLlegadas|deshacerCierre|reprogramarLlegada|crearCompra|editarCompra|guardarLinea|quitarLinea|confirmarCompra|guardarPagos|marcarPago|desmarcarPago/;
     for (const e of ESPERADAS.filter((x) => x.metodo === "GET")) {
       const limpio = limpiar(readFileSync(path.join(API, e.ruta), "utf8"));
       expect(cuerpoDeFuncion(limpio, "GET") ?? "", e.ruta).not.toMatch(escritoras);
@@ -246,7 +254,7 @@ describe("la API nunca escribe las tablas de compras: solo .rpc( de las funcione
     expect(ficheros).toEqual(expect.arrayContaining(["src/lib/compras/consultas.ts", "src/lib/flujo/consultas.ts"]));
   });
 
-  it("las diez funciones de escritura (cinco de 0.13.0 y 08b-1b, cinco de la captura 08g) se llaman con .rpc( y SOLO desde src/lib/compras/consultas.ts", () => {
+  it("las catorce funciones de escritura (cinco de 0.13.0 y 08b-1b, cinco de la captura 08g, cuatro de la forma de pago 08p) se llaman con .rpc( y SOLO desde src/lib/compras/consultas.ts", () => {
     const funciones = [
       "importar_compra",
       "registrar_recepciones",
@@ -258,6 +266,11 @@ describe("la API nunca escribe las tablas de compras: solo .rpc( de las funcione
       "guardar_linea",
       "quitar_linea",
       "confirmar_compra",
+      // 08p (0065): la forma de pago.
+      "crear_compra_con_pagos",
+      "guardar_pagos_compra",
+      "marcar_pago_compra",
+      "desmarcar_pago_compra",
     ];
     const llamadas = src.filter((f) => new RegExp(`\\.rpc\\(\\s*["'\`](${funciones.join("|")})["'\`]`).test(sinComentarios(f.texto))).map((f) => f.ruta);
     expect(llamadas).toEqual(["src/lib/compras/consultas.ts"]);
