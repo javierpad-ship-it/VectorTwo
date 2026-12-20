@@ -1,6 +1,8 @@
 # 08p · Forma de pago de las compras y hoja de pagos comprometidos
 
-> **Estado: especificación del `arquitecto` (opus), 2026-12-18, ajustada el 2026-12-20 con la revisión independiente del `arquitecto-revisor` (opus), la T0 medida y las respuestas de Javier del 2026-12-20 (§13). Sin construir.** Se construye **encima de la `0.39.2 · Sin OC`** (`f610dab`), en la rama `pagos-08p`, y **se publica en dos entregas**: E1 · `0.40.0 · Pagos` y E2 · `0.40.1 · Pagos` (§1.1).
+> **Estado: E1 construida (0.40.0) el 2026-12-20, en la rama `pagos-08p` sobre la `0.39.2 · Sin OC` (`f610dab`); falta el hito BK con Javier (sección BK de `docs/pruebas/cowork-checklist.md`). E2 (`0.40.1 · Pagos`) sin construir.** Migraciones `0065` (marcador `08P1`) y `0066` (marcador `08P1b`, ajustes tras QA y seguridad) aplicadas en Vector2 el 2026-12-20, antes del código. Decisiones 570 a 584 registradas en `docs/DECISIONES.md`. Lo que se apartó de esta especificación al construir está en **§14**; el resto del documento es la especificación tal como se aprobó.
+>
+> Especificación del `arquitecto` (opus), 2026-12-18, ajustada el 2026-12-20 con la revisión independiente del `arquitecto-revisor` (opus), la T0 medida y las respuestas de Javier del 2026-12-20 (§13). **Se publica en dos entregas**: E1 · `0.40.0 · Pagos` y E2 · `0.40.1 · Pagos` (§1.1).
 >
 > - **Pedido de Javier (2026-12-18, textual):** «Al momento de registrar una compra, hay que poner si es que se paga a crédito, contado, si se paga a crédito, en cuántas cuotas, y si es así, cuáles serían las fechas probables de pago.» Y después: «y me haces una hojita donde pongamos el flujo de los pagos comprometidos».
 > - **Sus respuestas mandan sobre lo que propone esta ficha.** Las del 2026-12-18 están en §12 y las del 2026-12-20 en §13; las dos ya están incorporadas en el cuerpo. En resumen:
@@ -810,3 +812,38 @@ Mandan sobre todo lo anterior y ya están incorporadas en el cuerpo.
 2. **El comprador marca «pagado» en cualquier compra con OC. Desmarcar lo pueden solo admin, planner y gerente, con motivo.** La ruta de marcar usa `requireUser` y entra en `ESCRITURAS_ABIERTAS_A_COMPRADOR`; la de desmarcar usa `requirePlanner`. En la base, marcar deriva el rol de `perfiles` y exige perfil activo, y desmarcar comprueba que el rol sea de gestión. No se marca antes de emitir la OC; sí en una compra cancelada que llegó a tener OC. → §2.4, §3.4, §3.5, §5.1, 576.
 3. **A los proveedores de EE. UU. se les paga en dólares.** Corregir la moneda o el costo de esas 37 compras es una tarea de datos aparte, que decide Javier; no entra en la 08p y no se toca ningún dato. Hasta que se corrija, esas compras se ven en soles en la hoja. → §7, §8.2 riesgo 10.
 4. **Se publica en dos partes:** E1 `0.40.0 · Pagos` y E2 `0.40.1 · Pagos`, con el reparto de §1.1. → 583.
+
+## 14. Cambios respecto a la especificación (E1, 2026-12-20)
+
+Lo que se construyó en la E1 difiere de las secciones anteriores en lo que sigue. Ninguno de estos cambios toca una regla de negocio de Javier; son de ubicación del código, de contrato menor o de presentación, casi todos pedidos por QA o seguridad. Los que un lector futuro podría cuestionar están también en su decisión.
+
+### 14.1 Base de datos
+
+- **Una segunda migración en la E1: la `0066`** (`0066_forma_de_pago_ajustes.sql`, marcador `08P1b`), con `create or replace` de `guardar_pagos_compra`, `marcar_pago_compra` y `desmarcar_pago_compra` y las mismas firmas. Trae dos cosas que pidieron seguridad y QA después de aplicar la `0065`: una lista blanca de roles leída de `perfiles` en guardar y marcar (cualquier rol fuera de los cuatro de hoy recibe `sin_permiso`; §2.4 decía «cualquiera de los cuatro roles», sin cerrar la puerta a uno nuevo), y los resúmenes del historial de marcar y desmarcar con la fecha «15-mar-27» y «se quitó» con tilde. Por eso la migración de la E2 ya no será la `0066` (§0.2 y encabezado) sino la siguiente libre al cerrar, hoy la `0067`. Decisión 575.
+
+### 14.2 Backend
+
+- **Servicio en `src/lib/compras/servicio-pagos.ts`**, no en `src/lib/pagos/servicio.ts` (§9.1, T2). La forma de pago es parte del dominio de Compras y el servicio reutiliza la lectura, los permisos y el actor de `servicio.ts`, `consultas.ts` y `permisos.ts`; en una carpeta aparte habría importado de vuelta todo `src/lib/compras`. Las rutas comparten la lectura de ids en `src/lib/compras/rutas-pagos.ts`.
+- **Agregación de la hoja en `src/lib/compras/pagos-hoja.ts`**, no en `src/lib/pagos/vista.ts` (§9.1, T3), y la hizo `backend` en lugar de `frontend`: `armarHojaPagos` (lo que entrega `GET /api/compras/pagos`) y `agregarHojaPagos` (filtros, bloques por moneda, KPIs, cuadro y detalle) son puras y comparten tipos, así que van juntas. Lo que es solo de pantalla quedó en `src/lib/compras/pagos-vista.ts` y el Excel en `src/lib/compras/pagos-excel.ts` (no en `src/lib/pagos/excel.ts`).
+- **El 404 de una compra que no existe es `compra_no_encontrada`**, no `no_encontrada` (§3.3 a §3.5): es el código que ya usan todas las rutas de Compras. La base sigue respondiendo `no_encontrada` y el servicio lo traduce. Un id mal formado en la ruta responde lo mismo, sin llegar a Postgres.
+- **Código `400 pagos_invalidos`** (no estaba en la tabla de §3.3): es la respuesta de `CP003`, cuando la base rechaza la forma de la lista (más de 24 partes, un monto con más de dos decimales, una fecha que no existe, un id repetido o de otra compra). Los errores `CP001` a `CP003` responden el mensaje propio de la API y el detalle de la base va solo al log (QA 4, decisión 581).
+- **Campos aditivos:** `FormaPagoApi.lineas_sin_costo` (para el texto «Falta el costo de N líneas») y `PagoHojaApi.compra.con_igv` (para la columna «Pagos con IGV» del Excel).
+- **La vista previa de emitir la OC no responde `409` sin forma de pago:** trae `sin_forma_de_pago: true` en `VistaPreviaConfirmarApi`, junto con `forma_pago` y `pagos`, para que el diálogo se abra y explique qué falta. Emitir de verdad sí responde `409 sin_forma_de_pago` (§3.2).
+- **El reporte del importador trae `sin_forma_de_pago` solo al aplicar**, no en la vista previa (§3.7): antes de aplicar todavía no hay compras que listar con su enlace.
+- **Montos:** `montoPagoSchema` redondea a 2 decimales lo que acepta, para que la base nunca reciba un monto que zod dio por bueno por la tolerancia de coma flotante (QA 4). `POST /api/compras` sin forma de pago responde con el texto «Indica la forma de pago.» (QA 5).
+
+### 14.3 Pantallas
+
+- **Montos con coma de miles en el editor** (QA 1, decisión 572): «9,440» y «9,440.00» valen 9440; «9,44» y lo mal formado se rechazan con un mensaje. La captura de líneas no cambia (ahí la coma sigue siendo decimal).
+- **Pie compacto en el celular** (QA 2, decisión 572): en lugar del pie completo fijo encima de Guardar (§4.1), una sola línea de 44 px fija abajo, «Pagos S/ X de Y · Dif Z», que se abre para ver el detalle del cuadre. Con cero partes el pie dice «Indica la forma de pago.» (QA 3).
+- **[Marcar pagado] y [Desmarcar] van dentro de la columna «Total»** de la hoja, no en una columna «Acciones» aparte (§4.5): «Total» queda fija a la derecha al desplazar los meses (QA 10, decisión 577), y así el botón se ve siempre. En la tarjeta del detalle de la compra, la columna «Acciones» solo aparece si alguna parte tiene un botón (QA 7).
+- **`Modal` a pantalla completa en el celular**, con la prop `pantallaCompleta` del kit (08k), para el editor de la forma de pago del detalle y para el detalle de un proveedor de la hoja. §4.5 hablaba de una «hoja inferior» para este último: con el mismo `Modal` a pantalla completa se ganan el foco atrapado, Esc y el título accesible sin un componente nuevo.
+- **Componente nuevo del kit: `Segmentado`** (`src/components/ui/segmentado.tsx`), para el selector «monto / %» de cada parte: dos opciones pegadas con `aria-pressed`, 44 px en pantallas táctiles y el motivo en el título de la opción deshabilitada. Los `Chips` son para filtrar y las `opciones-grandes` para la modalidad; ninguno servía para elegir cómo se escribe un dato junto al campo.
+- **`fijaDerecha` en `DataTable`** (y sus clases en `src/components/ui/tabla-fija.ts`): una columna fija a la derecha con fondo opaco, línea a la izquierda y sombra, para «Total» en el cuadro y en el detalle de la hoja. No se combina con `fija`.
+- **Bloques de moneda en orden fijo** (QA 9, decisión 577): ya incorporado en §4.5.
+- **Una parte recién marcada en la hoja deja de mostrar sus avisos** (QA 8).
+- **Más componentes que los de §9.1, T3:** la tarjeta del detalle va en `tarjeta-forma-pago.tsx`, los diálogos de editar, marcar y desmarcar en `dialogos-pagos.tsx`, el bloque del importador en `sin-forma-pago-importacion.tsx`, y la pantalla de la hoja se parte en `pagos-panel.tsx`, `cuadro-pagos.tsx`, `tarjetas-pagos.tsx` y `celdas-pagos.tsx`.
+
+### 14.4 Hito
+
+El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en el celular, con registros «PRUEBA-08P-n» y su limpieza. El criterio 7 sin forma de pago (emitir la OC de una compra en Aprobación SA que no la tiene) no se puede armar con datos de prueba, porque proponer ya la exige; lo cubren las pruebas automáticas (R-11). El criterio 8 (la validación del embarque sigue vigente tras editar los pagos) lo cubre R-14.

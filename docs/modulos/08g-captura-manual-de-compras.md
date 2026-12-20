@@ -2,6 +2,8 @@
 
 > **Estado: Hecho (`0.23.0 · M8 g`, 2026-12-04).** Construida, con QA y seguridad pasados y la `0049` aplicada en Vector2 antes del código y registrada en `migraciones_aplicadas`. **Falta el hito con Javier: sección AA de `docs/pruebas/cowork-checklist.md`.** Lo que se apartó de esta especificación está en §11 y lo que queda por confirmar con Javier en §12; las decisiones D-08g son las **237 a 245** de `DECISIONES.md`. El texto de §0 a §10 es la especificación tal como se aprobó, salvo las notas marcadas «Construido».
 >
+> **Nota (08p, `0.40.0 · Pagos`, 2026-12-20):** Nueva compra exige además la forma de pago (cinco modalidades, partes con fecha probable y monto, casilla «Pagos con IGV») y crea con `crear_compra_con_pagos`, que envuelve a `crear_compra` sin cambiarla. Ver `docs/modulos/08p-forma-de-pago.md`.
+>
 > Es la entrega que la ficha 08 llamaba `0.13.1 · M8` (§0.4, §0.7, §11), **recortada** a lo que cabe en una noche y con lo recortado anotado en §7 con su motivo.
 >
 > - **Migración: `0049_compras_captura.sql`**, solo funciones nuevas (ninguna tabla ni columna, ningún `create or replace` de funciones existentes). La `0026` que tenía reservada `0.13.1` **se retira sin usarse**: aplicar hoy una `0026` detrás de la `0048` rompería el orden del registro (`migraciones_aplicadas`). La `0047` sigue reservada para E3a de 07j y la `0048` es de 08f (validación de embarques). **08e pasa a la siguiente libre después de esta (previsiblemente la `0050`)**. Humo: `scripts/humo-0049.sql`.

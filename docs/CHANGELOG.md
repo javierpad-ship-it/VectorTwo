@@ -2,6 +2,40 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.40.0 · Pagos — 2026-12-20
+
+Ficha 08p (M8), primera entrega (E1). Pedido de Javier del 2026-12-18: «Al momento de registrar una compra, hay que poner si es que se paga a crédito, contado, si se paga a crédito, en cuántas cuotas, y si es así, cuáles serían las fechas probables de pago», y «una hojita donde pongamos el flujo de los pagos comprometidos». Hasta ahora Vector2 no sabía cuándo ni cómo se le paga a un proveedor; desde esta versión cada compra lleva su forma de pago y una hoja nueva suma, mes a mes, lo que falta pagar. Versión menor (regla de la decisión 491): tabla, rutas y pantalla nuevas. Decisiones 570 a 584; hito BK del checklist, pendiente. La segunda entrega (E2) será la `0.40.1 · Pagos`.
+
+### Cambios visibles
+
+- **Forma de pago obligatoria al crear una compra.** Nueva compra suma la tarjeta «Forma de pago», después de las líneas. Se elige una de cinco modalidades: Adelanto, Contado, Crédito, Adelanto + contado o Adelanto + crédito. Cada una se arma con una o varias partes, y cada parte lleva su fecha probable y su monto, escritos a mano. El monto se puede escribir como cifra o como porcentaje del valor para pagar (selector «monto / %»); lo que se guarda es siempre el monto. Acepta la coma como separador de miles («9,440.00»). Sin forma de pago, «Guardar compra» lleva a «Indica la forma de pago.». En el detalle de una compra, la tarjeta «Forma de pago» muestra cada parte con su estado (Por pagar, Vencido o Pagado el …) y permite editarla en una ventana que en el celular ocupa toda la pantalla.
+- **Casilla «Pagos con IGV».** Los montos son lo que se le gira al proveedor. La casilla dice si incluyen el IGV: viene marcada en las compras en soles y desmarcada en las de dólares, y se puede cambiar. Si la compra es en soles, la casilla está marcada y el proveedor es de otro país, aparece un aviso para revisarla.
+- **El cuadre solo avisa.** El pie de la tarjeta compara la suma de las partes con el «valor para pagar» (el costo de las unidades vigentes, más el IGV si la casilla está marcada). Si la diferencia pasa de 1.00, se pone en ámbar con la diferencia y el porcentaje, pero **nunca impide guardar, proponer ni emitir la OC**. «Completar con el saldo» pone la diferencia en la parte elegida. En el celular, el pie queda fijo abajo en una línea corta que se abre para ver el detalle.
+- **Proponer o emitir la OC se bloquea sin forma de pago.** Es el único bloqueo nuevo. El diálogo de «Emitir OC» resume la forma de pago y, si falta, ofrece «Completar forma de pago». Una compra en propuesta o en aprobación, con el contenido congelado, sí deja completar una forma de pago que no tenía (pero no editar una que ya tiene).
+- **«Sin forma de pago» en Registro.** Chip en la fila y en la tarjeta del celular, y filtro «Forma de pago» en «Más filtros» (`forma_pago=sin` en la URL).
+- **Marcar pagado.** Los cuatro roles pueden marcar una parte como pagada, con la fecha real (no futura), en cualquier compra con OC emitida, también si fue cancelada después de la OC. Una parte pagada ya no se edita. **Desmarcar** es solo de admin, planner y gerente de compras, y pide motivo. Todo queda en el historial de la compra. Al cancelar una compra con partes pagadas, el diálogo avisa cuántas son.
+- **Hoja nueva «Pagos comprometidos»** (`/compras/pagos`, en Compras después de «Registro de compras», para los cuatro roles). Un bloque por moneda, siempre en el mismo orden (soles, luego dólares), porque nunca se suman monedas distintas. Cada bloque trae cuatro KPIs (Vencido sin marcar como pagado, Este mes, Próximos 3 meses y Total comprometido), el cuadro «Por mes» por tipo de pago con las columnas «Vencido» (en ámbar), los meses de la ventana, «Más adelante» y «Total» (fija a la derecha al desplazar), y el detalle proveedor › compra › parte, con «Registrada por» y [Marcar pagado] en la columna «Total». Lo que aún no tiene OC emitida va en el tono claro del mes, con «(N sin OC emitida)», y se puede apagar. Filtros en la URL: búsqueda, moneda, tipo, ventana de 6, 12 o 18 meses, «Mis compras» e intercompany. Un aviso arriba dice cuántas compras no tienen forma de pago y enlaza a Registro filtrado. En el celular, una tarjeta por mes (primero «Vencido») y el detalle de cada proveedor a pantalla completa. «Descargar Excel» baja la hoja `PAGOS`, con los filtros aplicados en la primera fila.
+- **El importador avisa qué compras quedaron sin forma de pago.** La plantilla y la vista previa no cambian; después de aplicar, el resumen lista las compras creadas o con líneas nuevas que quedaron sin forma de pago, con el enlace «Completar» a su detalle.
+
+**Qué pasa al publicar.** Las 76 compras que existen hoy quedan «Sin forma de pago»: no se inventa ninguna ni se rellena hacia atrás. La hoja Pagos comprometidos abre vacía, con el aviso de las 76, hasta que se completen. Las compras con OC emitida no se bloquean por eso; los borradores sí piden completarla antes de proponer o de emitir la OC.
+
+**Pendiente de la E2 (`0.40.1 · Pagos`).**
+- Hoja `PAGOS` en la plantilla del importador, con la carga de las partes que ya se pagaron (`PAGADO_EL`, solo gestión y solo en compras con OC emitida).
+- «Todo en soles», con el tipo de cambio teórico, rotulado como referencial.
+- «Mostrar pagados» en la hoja.
+- Avisos de fecha de pago contra la fecha de la compra y los meses de llegada.
+- Correo a SA con la forma de pago.
+
+**Riesgo anotado.** 37 compras de proveedores de EE. UU. están registradas en soles, aunque a esos proveedores se les paga en dólares. Hasta que Javier decida corregirlas (es una tarea de datos aparte, fuera de la 08p), esas compras salen en soles en la hoja y el editor les propone «Pagos con IGV» marcada, con el aviso por el país del proveedor.
+
+### Técnico
+
+- Migración `0065_forma_de_pago.sql` (marcador `08P1`): tabla `compra_pagos` (una fila por parte, sin `activo`, decisión 570), `compras.pagos_revision` y `compras.pagos_con_igv`, y las funciones `compra_pagos_foto`, `compra_escribir_pagos` (con `p_admite_pagado` para la E2), `guardar_pagos_compra`, `marcar_pago_compra`, `desmarcar_pago_compra` y `crear_compra_con_pagos` (envoltorio atómico de `crear_compra`). Migración `0066_forma_de_pago_ajustes.sql` (marcador `08P1b`): lista blanca de roles leída de `perfiles` en guardar y marcar, y resúmenes del historial con la fecha «15-mar-27». Las dos se aplicaron en Vector2 el 2026-12-20, antes del código, y están registradas en `migraciones_aplicadas`. Humo `scripts/humo-0065.sql` (75 comprobaciones).
+- Rutas nuevas: `PUT /api/compras/[id]/pagos` y `POST /api/compras/[id]/pagos/[pagoId]/pagado` (`requireUser`, en escrituras abiertas al comprador), `POST /api/compras/[id]/pagos/[pagoId]/desmarcar` (`requirePlanner`) y `GET /api/compras/pagos` (`requireUser`, en lecturas abiertas al comprador). `POST /api/compras` exige `pagos` y `pagos_con_igv`; `GET /api/compras` suma `forma_pago` y `?forma_pago=sin`; proponer y emitir responden `409 sin_forma_de_pago`.
+- Editar o marcar pagos no sube `compras.revision` (solo `pagos_revision`): no desactualiza la validación de embarques. La huella del Flujo sí cambia, lo que solo obliga a recalcular su caché.
+- Reglas puras en `src/lib/compras/pagos.ts` (modalidad, valor para pagar, cuadre, avisos) y `pagos-hoja.ts` (agregación de la hoja); servicio en `servicio-pagos.ts`. Kit: `Segmentado` nuevo y `fijaDerecha` en `DataTable`.
+- Pruebas nuevas: `tests/compras.pagos.reglas.test.ts`, `compras.pagos.handlers.test.ts`, `compras.pagos.importar.test.ts`, `compras.pagos.pantalla.test.ts`, `compras.pagos.correcciones-qa.test.ts`, `pagos.hoja.test.ts` y `pagos.hoja.pantalla.test.ts`.
+
 ## 0.39.2 · Sin OC — 2026-12-18
 
 Pedido de Javier del 2026-12-18 («aquí debo poder dar click a la OC para confirmarla»).

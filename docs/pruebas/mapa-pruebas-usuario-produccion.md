@@ -1,7 +1,16 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.39.1 · Sin OC`** (desde su publicación; antes `v0.39.0 · Importador`, `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Versión esperada:** al pie del menú se lee **`v0.40.0 · Pagos`** (desde su publicación; antes `v0.39.2 · Sin OC`, `v0.39.1 · Sin OC`, `v0.39.0 · Importador`, `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.40.0 · Pagos** (Registro de compras, Nueva compra, el detalle de una compra, el importador y una pantalla nueva; ninguna cifra de unidades cambia):
+  - **Menú:** Compras suma «Pagos comprometidos» (`/compras/pagos`) después de «Registro de compras», para los cuatro roles (§3.1: Compras pasa de 7 a 8 entradas).
+  - **Pantalla nueva `/compras/pagos`:** lo que falta pagar a los proveedores, en un bloque por moneda (soles y luego dólares), con KPIs, el cuadro «Por mes» por tipo de pago (Vencido, meses, Más adelante y Total), el detalle proveedor › compra › parte y «Descargar Excel». Al publicar **abre sin cuadros**, porque ninguna de las 76 compras tiene forma de pago todavía, y con el aviso «76 compras no tienen forma de pago…» y [Ver en Registro]. Pruebas nuevas **PAG-01 a PAG-04** y **XLS-19**.
+  - **Nueva compra:** tarjeta «Forma de pago» obligatoria (cinco modalidades, partes con fecha probable y monto, casilla «Pagos con IGV» y un pie con el cuadre que solo avisa). Este mapa no guarda compras salvo en ESC-04, que ahora pide llenar la forma de pago.
+  - **Registro:** chip ámbar «Sin forma de pago» y filtro «Forma de pago» en «Más filtros» (`forma_pago=sin`). En el detalle, la tarjeta «Forma de pago» (o el aviso «Esta compra no tiene forma de pago…» con «Completar forma de pago»), [Marcar pagado] en las compras con OC emitida y [Desmarcar] para A, P y G. **Este mapa no pulsa ninguno**: escribirían en compras reales. Proponer y emitir la OC piden la forma de pago (`409 sin_forma_de_pago`).
+  - **El recorrido que escribe** (crear compras con forma de pago, proponer, emitir, marcar, desmarcar, importar y cancelar) es la sección BK de `docs/pruebas/cowork-checklist.md`, con Javier y registros «PRUEBA-08P-n».
+  - **Pruebas automáticas nuevas** (vitest, no las corre este mapa): `tests/compras.pagos.reglas.test.ts`, `compras.pagos.handlers.test.ts`, `compras.pagos.importar.test.ts`, `compras.pagos.pantalla.test.ts`, `compras.pagos.correcciones-qa.test.ts`, `pagos.hoja.test.ts` y `pagos.hoja.pantalla.test.ts`.
+  - **Cambiadas:** GEN-01, GEN-02, GEN-03 (totales de §3.1), REG-01, REG-02, REG-03, REG-05, ESC-04 y la versión de §7. **Nuevas:** PAG-01 a PAG-04 y XLS-19. **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.39.2`, repetir GEN-01 a GEN-03 y REG-01 a REG-03 y hacer PAG-01 a PAG-04 y XLS-19.
+- **Qué cambió en la 0.39.2 · Sin OC**: en el detalle de un embarque, el número de cada compra del bloque «Por ingresar» es un enlace a su ficha en Registro. Ninguna prueba cambia.
 - **Qué cambió en la 0.39.1 · Sin OC** (Viajes y embarques e Inicio; el Flujo, la Mesa y el Excel de embarques no cambian ninguna cifra):
   - **Embarques:** los embarques con compras sin OC emitida (en borrador) entran en «Con pendiente» con su cifra y su mes: el chip pasa de 23 a 42 y 3 embarques locales pasan a «Retrasado». Lo sin OC emitida va en un tono más claro del color del mes; una tarjeta con todo sin OC emitida lleva la insignia «Sin OC emitida» y dice «Ingreso pendiente» a secas, y la leyenda suma «Tono claro = sin OC emitida.». Las cifras dicen «de ellas N sin OC emitida» y el desglose, «mar-2027 · 400 u (100 sin OC emitida)». En el detalle de un embarque sin nada con OC emitida no aparece [Validar].
   - **Por cerrar e Inicio:** un embarque con algo sin OC emitida vencido entraría en «Por cerrar» sin [Cerrar] (se reprograma) y en Inicio en un aviso propio con «Reprogramar en «Por cerrar»». Hoy no hay ninguno: este mapa no lo ve; lo probaron QA con datos inventados y el hito BJ del checklist.
@@ -131,6 +140,7 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 | Compras | Flujo mensual | `/compras/flujo` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Necesidades de compra | `/compras/necesidades` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Registro de compras | `/compras/registro` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Pagos comprometidos | `/compras/pagos` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Viajes y embarques | `/compras/agrupadores` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Fotos | `/compras/fotos` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Proveedores | `/compras/proveedores` | ✔ | ✔ | ✔ | ✔ |
@@ -158,10 +168,10 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 
 | Rol | Bloques y entradas | Bloques del menú desplegados la primera vez (todos los roles entran en Inicio, `/`) |
 |---|---|---|
-| A | Compras 7, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
-| P | Compras 7, Planificación 8 y Maestros 8 | Planificación |
-| C | Compras 7 y Maestros 3 (sin subtítulo) | Compras |
-| G | Compras 7, Planificación 8, Maestros 8 y Administración 2 | Compras |
+| A | Compras 8, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
+| P | Compras 8, Planificación 8 y Maestros 8 | Planificación |
+| C | Compras 8 y Maestros 3 (sin subtítulo) | Compras |
+| G | Compras 8, Planificación 8, Maestros 8 y Administración 2 | Compras |
 
 **Rutas que no están en el menú pero se pueden abrir:**
 - `/acerca` (los cuatro roles, desde la versión del pie);
@@ -192,7 +202,7 @@ Solo con roles rechazados: con uno permitido trae datos reales y **no se abre**.
 
 1. **Preparación** (§2) y **GEN** (menú, versión y sesión).
 2. **ACC** con cada rol disponible.
-3. **Lectura por módulo**, en este orden: INI → HUE → FLU → NEC → REG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
+3. **Lectura por módulo**, en este orden: INI → HUE → FLU → NEC → REG → PAG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
 4. **XLS** (descargas; solo lectura).
 5. **SALTAR EN PRODUCCIÓN**: solo mirar si el botón está, sin pulsarlo.
 6. **ESC** (§6), de ESC-01 a ESC-04, deshaciendo cada una antes de la siguiente.
@@ -211,7 +221,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.39.1 · Sin OC`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.40.0 · Pagos`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -219,7 +229,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.39.1 · Sin OC. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.40.0 · Pagos. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -756,7 +766,8 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - el subtítulo dice «Compras registradas con su cronograma, ingresos confirmados e historial.»;
   - los botones son «Excel», «Importar compras» y «Nueva compra»;
   - el conteo de compras cambia con los filtros;
-  - al pulsar el encabezado, la lista se ordena.
+  - al pulsar el encabezado, la lista se ordena;
+  - desde la 0.40.0, las compras sin forma de pago llevan el chip ámbar «Sin forma de pago» (al publicar, todas), y en «Más filtros» el campo «Forma de pago» (Todas · Sin forma de pago) filtra y deja `forma_pago=sin` en la URL.
 - **Tipo:** SOLO LECTURA
 
 #### REG-02 · Detalle de una compra
@@ -766,6 +777,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Resultado esperado:**
   - la compra carga sin error, con etapa, viaje y embarques;
   - desde la 0.35.7, si el proveedor no tiene un contacto con teléfono y correo, arriba del detalle hay un aviso con su nombre y el botón «Completar contacto»; en una compra creada antes de la publicación, el aviso es informativo («Esta compra es anterior a la regla del contacto obligatorio y no se bloquea…»). Si el proveedor tiene contacto, no hay aviso. **No se pulsa** «Completar contacto»;
+  - desde la 0.40.0, debajo de la cabecera hay una tarjeta «Forma de pago»: con partes, la modalidad («Crédito en 3 cuotas»), «Pagos con IGV: sí/no», cada parte con su estado (Por pagar, Vencido o Pagado el …) y la línea del cuadre; sin partes, el aviso «Esta compra no tiene forma de pago. Complétala para que cuente en Pagos comprometidos.» y, según el rol, «Completar forma de pago». **No se pulsan** «Completar forma de pago», «Editar forma de pago», [Marcar pagado] ni [Desmarcar];
   - **no se pulsa** ningún botón del detalle (etapa, OC, ingreso, cancelar, editar).
 - **Tipo:** SOLO LECTURA
 
@@ -781,6 +793,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
   - bajo el título se lee «¿Tienes la compra en Excel?», con «Subir desde Excel» y «Descargar plantilla»;
   - «Subir desde Excel» pide confirmación porque se pierde lo escrito;
   - desde la 0.35.7, al escribir en «Proveedor», los proveedores sin contacto completo llevan «sin contacto completo» en letra pequeña; si se elige uno, aparece un aviso bajo el selector y «Guardar compra» sigue habilitado (no se pulsa). No se pulsa «Crear «…»»;
+  - desde la 0.40.0, después de las líneas aparece la tarjeta «Forma de pago»: la casilla «Pagos con IGV» (marcada si la moneda es PEN, desmarcada si es USD) y las cinco modalidades (Adelanto, Contado, Crédito, Adelanto + contado, Adelanto + crédito). Elegir una crea sus filas con fecha probable, monto y el selector «monto / %»; el pie muestra el cuadre. **No se guarda**;
   - al salir aparece «¿Salir sin guardar?» y no se crea nada.
 - **Tipo:** SOLO LECTURA
 
@@ -797,12 +810,52 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 #### REG-05 · Acciones de escritura de una compra real
 - **Rol:** P
 - **Pantalla:** detalle de una compra
-- **Pasos:** solo comprobar si están los botones de etapa (por ejemplo «Desestimar»), de OC, de ingreso y «Cancelar compra». **No pulsar ninguno.**
+- **Pasos:** solo comprobar si están los botones de etapa (por ejemplo «Desestimar»), de OC, de ingreso, «Cancelar compra» y, desde la 0.40.0, «Completar forma de pago» o «Editar forma de pago», [Marcar pagado] y [Desmarcar]. **No pulsar ninguno.**
 - **Resultado esperado:** cada acción abre un diálogo con «Motivo» y botones como «Volver». Confirmar cambiaría la etapa, el stock o el historial de una compra real.
 - **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
   - **Qué cambia:** la compra real.
-  - **Cómo se deshace:** varias acciones son irreversibles; «Desestimar» avisa que no se puede deshacer.
+  - **Cómo se deshace:** varias acciones son irreversibles; «Desestimar» avisa que no se puede deshacer, y una forma de pago guardada no se puede quitar (solo cambiar).
   - **Riesgo:** alto.
+
+### PAG · Compras › Pagos comprometidos (nueva en 0.40.0)
+
+#### PAG-01 · Cabecera, aviso y estado al publicar
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/pagos` · «Pagos comprometidos»
+- **Pasos:** 1) Abrir desde el menú. 2) Leer la cabecera, el plegable de explicación y el aviso amarillo. 3) Pulsar [Ver en Registro] y volver.
+- **Resultado esperado:**
+  - el título es «Pagos comprometidos», con «Lo que falta pagar a los proveedores, mes a mes, según la forma de pago de cada compra.» y el botón «Descargar Excel»;
+  - mientras ninguna compra tenga forma de pago, no hay cuadros: «No hay pagos comprometidos con estos filtros.» · «Ninguna compra tiene partes sin pagar.»;
+  - el aviso dice «N compras no tienen forma de pago y no están en este cuadro: X con OC emitida (S/ …, costo sin IGV) y Y sin OC emitida.» (al publicar, 76: 66 y 10). Se resume la cantidad, sin copiar el monto;
+  - [Ver en Registro] abre Registro con `forma_pago=sin` y todas las filas con el chip «Sin forma de pago».
+- **Tipo:** SOLO LECTURA
+
+#### PAG-02 · Filtros
+- **Rol:** P
+- **Pantalla:** Pagos comprometidos
+- **Pasos:** 1) Apagar y encender «Incluir compras sin OC emitida» e «Incluir intercompany». 2) Cambiar «Moneda», «Ventana» (6, 12 o 18 meses) y los chips de «Tipo» (Adelanto, Contado, Crédito). 3) Escribir en «Buscar». 4) Recargar la página. 5) Pulsar «Quitar filtros».
+- **Resultado esperado:**
+  - cada cambio queda en la URL y sigue al recargar; «Quitar filtros» vuelve a los valores por defecto y conserva la búsqueda;
+  - si ya hay compras con forma de pago: un bloque por moneda, siempre «Soles (S/)» antes que «Dólares (US$)», cada uno con cuatro KPIs («Vencido sin marcar como pagado», «Este mes», «Próximos 3 meses», «Total comprometido»), el cuadro «Por mes» (Vencido en ámbar, los meses, «Más adelante» y «Total», que queda fija a la derecha al desplazar) y el detalle por proveedor; lo sin OC emitida va en un tono más claro con «(N sin OC emitida)» y desaparece al apagar el interruptor;
+  - si todavía no hay ninguna, los filtros funcionan igual y la hoja sigue vacía; anotarlo.
+- **Tipo:** SOLO LECTURA
+
+#### PAG-03 · Celular
+- **Rol:** C
+- **Pantalla:** Pagos comprometidos, a 375 px o en el celular
+- **Pasos:** 1) Abrir. 2) Si hay compras con forma de pago, tocar un proveedor de una tarjeta de mes y cerrar su detalle.
+- **Resultado esperado:** los filtros y el aviso caben sin scroll horizontal; los KPIs se apilan; en vez del cuadro hay una tarjeta por mes, con «Vencido» primero; el detalle del proveedor se abre a pantalla completa y se cierra sin guardar nada.
+- **Tipo:** SOLO LECTURA
+
+#### PAG-04 · Marcar y desmarcar pagado
+- **Rol:** P y C
+- **Pantalla:** Pagos comprometidos (detalle por proveedor) y el detalle de una compra con OC emitida y forma de pago
+- **Pasos:** solo comprobar si están los botones. **No pulsar ninguno.**
+- **Resultado esperado:** con P, [Marcar pagado] en las partes por pagar de las compras con OC emitida (dentro de la columna «Total») y [Desmarcar] en las pagadas; con C, [Marcar pagado] sí y [Desmarcar] nunca. En las compras sin OC emitida no hay [Marcar pagado].
+- **Tipo:** ESCRIBE · **SALTAR EN PRODUCCIÓN**
+  - **Qué cambia:** la marca de pagado de una compra real (y su historial).
+  - **Cómo se deshace:** desmarcar, con motivo y solo A, P o G; el historial conserva los dos eventos.
+  - **Riesgo:** medio. El recorrido con compras «PRUEBA-08P-n» está en la sección BK del checklist.
 
 ### VYE · Compras › Viajes y embarques
 
@@ -1301,6 +1354,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-16 | P | Revisión de estacionalidad por línea › «Detalle» › «Descargar CSV» y «Descargar Excel» | un `.csv` y un `.xlsx` | todas las filas filtradas |
 | XLS-17 | P | Viajes y embarques › «Importar» › el botón de plantilla | `plantilla-agrupadores.xlsx` | la cabecera de la plantilla |
 | XLS-18 | P y C | Necesidades de compra › «Descargar Excel» (nueva en 0.37.0) | `necesidades-imi-6.0-3.0-aaaammdd.xlsx` (con los valores de objetivo y reposición vigentes) | `Resumen` (celdas amarillas «Objetivo» y «Reposicion», totales arriba), `Flujo` (un bloque por línea con la fila amarilla «Ajuste»), `Llegadas` (con C, las de otras GM como «Otras líneas») y `Por agrupación`; ninguna celda con `#DIV/0!` y nada pide «reparar» al abrir. Desde la 0.38.1, Resumen trae además las celdas amarillas `AgotarOn`, `FinVerano`, `FinInvierno` y `ObjetivoFuera` (en `B1:B12` con «Objetivo» y «Reposicion») y la columna «Temporada» al final, y cada bloque de Flujo su código de temporada editable |
+| XLS-19 | P y C | Pagos comprometidos › «Descargar Excel» (nueva en 0.40.0) | `pagos-comprometidos-aaaa-mm-dd.xlsx` | `PAGOS`: la primera fila dice la fecha y los filtros aplicados; la segunda, las columnas «Proveedor», «Compra», «OC» («—» si no tiene número), «Etapa», «Firme o sin OC emitida», «Tipo», «Parte», «Fecha probable», «Mes», «Monto», «Moneda», «Pagos con IGV», «Estado», «Registrada por» y «Avisos». Mientras ninguna compra tenga forma de pago, solo esas dos filas |
 
 ---
 
@@ -1371,12 +1425,13 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
   1. Crear antes un proveedor PRUEBA, como en ESC-01 pasos 1 a 3.
   2. En «Nueva compra», poner «Proveedor *» = el PRUEBA, «Fecha de compra *» = hoy, «Moneda *» = USD y «Referencia» = `PRUEBA-2026-12-12`.
   3. Pulsar «+ Agregar línea»: una línea de **1 unidad** de cualquier GML y marca, y pulsar «Guardar línea».
+  3b. Desde la 0.40.0, en la tarjeta «Forma de pago»: dejar «Pagos con IGV» como venga (desmarcada en USD), elegir «Contado», poner una fecha probable futura y pulsar «Completar con el saldo».
   4. Pulsar «Guardar compra».
   5. En el detalle, pulsar «Desestimar», escribir el motivo `PRUEBA, se desestima al terminar` y confirmar «Desestimar».
   6. Volver a la ficha del proveedor PRUEBA y pulsar «Desactivar» (con una compra, «Eliminar» puede no aparecer).
-- **Resultado esperado:** la compra queda en negociación, sin OC; luego pasa a desestimada, aparece en «Canceladas y desestimadas» y deja de sumar en el Flujo.
+- **Resultado esperado:** la compra queda en negociación, sin OC; en Pagos comprometidos aparece su parte de contado en el bloque de dólares, en el tono claro de «sin OC emitida». Luego pasa a desestimada, aparece en «Canceladas y desestimadas», deja de sumar en el Flujo y sale de Pagos comprometidos.
 - **Tipo:** ESCRIBE
-  - **Qué cambia:** una compra y un proveedor nuevos; hasta desestimarla, **1 unidad suma como «posible» en Flujo, Huecos e Inicio de todos**.
+  - **Qué cambia:** una compra y un proveedor nuevos; hasta desestimarla, **1 unidad suma como «posible» en Flujo, Huecos e Inicio de todos**, y su pago, en Pagos comprometidos.
   - **Cómo se deshace:** «Desestimar» (irreversible) y desactivar el proveedor; quedan como registros cancelados o inactivos.
   - **Riesgo:** bajo, pero deja rastro. **Solo con el «sí» de Javier en ese momento; si no, SALTAR EN PRODUCCIÓN** (REG-03 ya cubre el formulario).
 
@@ -1388,7 +1443,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.39.1 · Sin OC?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.40.0 · Pagos?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1413,7 +1468,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.39.1 · Sin OC`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.40.0 · Pagos`.
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 
