@@ -21,6 +21,9 @@ import { frenoDeFrecuencia } from "@/lib/seguridad/limites-rutas";
  * (`asignar_viaje_compras` y `aplicar_movimiento_agrupador`); el reporte trae `agrupadores` con lo que hizo cada fila. El guard sigue siendo
  * `requireUser` y, dentro, `puedeImportar`: la carga inicial es solo del admin (08h). Las columnas de agrupador no cambian de rol: el
  * comprador ya asigna viajes y embarques (decisión 92).
+ * Ficha 08p E2 (§3.7): `pagos` es la hoja `PAGOS`, una parte por fila, y puede venir sola (`filas: []`) para completar compras que ya existen. El
+ * reporte trae `pagos` (resultado por compra y avisos con la fila de ESA hoja) y `forma_pago` en cada compra. Una compra que ya tiene partes nunca
+ * se toca; `PAGADO_EL` es solo de admin, planner o gerente de compras y con la OC emitida.
  */
 export async function POST(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();

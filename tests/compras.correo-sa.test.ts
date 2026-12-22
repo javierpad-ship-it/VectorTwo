@@ -257,3 +257,35 @@ describe("avisoCorreoDesactualizado (R-39)", () => {
     expect(avisoCorreoDesactualizado(8, 9)).toEqual({ de: 8, a: 9 });
   });
 });
+
+describe("R-37 · la forma de pago en el correo (08p E2)", () => {
+  const partes = [
+    { tipo: "adelanto" as const, parte: 1, partes_del_tipo: 1, fecha: "2026-12-20", monto: 1000, nota: null },
+    { tipo: "credito" as const, parte: 1, partes_del_tipo: 2, fecha: "2027-01-30", monto: 1270, nota: "Letra a 30 días" },
+    { tipo: "credito" as const, parte: 2, partes_del_tipo: 2, fecha: "2027-02-28", monto: 1270, nota: null },
+  ];
+  const con = (o: Partial<CompraCorreo> = {}) => armarCorreoSa(datos(compra([especifica()], { pagos: partes, forma_pago: { modalidad: "adelanto_credito", con_igv: true, total_pagos: 3540 }, ...o })));
+
+  it("con partes: una fila por parte con tipo, fecha, monto y nota, y el total, iguales en texto y HTML", () => {
+    const a = con();
+    expect(a.texto).toContain(
+      "FORMA DE PAGO: Adelanto + crédito · con IGV\n- Adelanto · 20/12/2026 · S/ 1,000.00\n- Crédito 1 de 2 · 30/01/2027 · S/ 1,270.00 · Letra a 30 días\n- Crédito 2 de 2 · 28/02/2027 · S/ 1,270.00\nTotal de pagos: S/ 3,540.00\n",
+    );
+    for (const x of ["Forma de pago", "Adelanto + crédito · con IGV", "Crédito 1 de 2", "30/01/2027", "S/ 1,270.00", "Letra a 30 días", "Total de pagos: S/ 3,540.00"]) expect(a.html, x).toContain(x);
+    expect(a.texto).not.toContain("Sin forma de pago");
+  });
+
+  it("sin partes: «Sin forma de pago» en los dos", () => {
+    const a = con({ pagos: [], forma_pago: { modalidad: null, con_igv: false, total_pagos: 0 } });
+    expect(a.texto).toContain("\nSin forma de pago\n");
+    expect(a.html).toContain("Sin forma de pago");
+    expect(a.html).not.toContain("Total de pagos");
+  });
+
+  it("la nota la escribe un usuario: escapada en el HTML y en una sola línea en el texto", () => {
+    const a = con({ pagos: [{ ...partes[0], nota: `<img src=x onerror=alert(1)>\r\nBcc: x@x.pe "y"` }] });
+    expect(a.html).not.toContain("<img");
+    expect(a.html).toContain("&lt;img src=x onerror=alert(1)&gt; Bcc: x@x.pe &quot;y&quot;");
+    expect(a.texto.split("\n").find((l) => l.startsWith("- Adelanto"))).toContain("Bcc: x@x.pe");
+  });
+});

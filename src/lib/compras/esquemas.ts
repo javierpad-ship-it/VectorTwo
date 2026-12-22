@@ -30,6 +30,7 @@ import {
   TALLAS_COMPRA,
   MAX_FILAS_IMPORTACION,
   MAX_FILAS_MEZCLA,
+  MAX_FILAS_PAGOS,
   MAX_MOTIVO_CANCELACION,
   MAX_MOTIVO_OC,
   MAX_NUMERO_OC,
@@ -795,13 +796,40 @@ export const correccionesSchema = z
     }
   });
 
-export const importarComprasSchema = z.object({
+/**
+ * 08p E2 (§3.7): una fila de la hoja `PAGOS`, una parte por fila. Todo texto de celda: `pagos-importar.ts` la interpreta y avisa por fila en vez
+ * de dar `400`. `con_igv` vale en cualquiera de las filas de la compra (la ficha pide la primera).
+ */
+export const filaPagoImportacionSchema = z.object({
+  proveedor: celda("proveedor"),
+  referencia: celda("referencia"),
+  con_igv: celda("con_igv"),
+  tipo: celda("tipo"),
+  fecha: celda("fecha"),
+  monto: celda("monto"),
+  nota: celdaTexto("nota", MAX_CELDA_NOTA).default(""),
+  pagado_el: celda("pagado_el"),
+});
+export type FilaPagoImportacion = z.infer<typeof filaPagoImportacionSchema>;
+
+/** Una importación trae filas de compras o, para completar compras que ya existen, solo la hoja `PAGOS` (08p E2). */
+export function exigirFilasOPagos(v: { filas: readonly unknown[]; pagos: readonly unknown[] }, ctx: z.RefinementCtx): void {
+  if (v.filas.length === 0 && v.pagos.length === 0) ctx.addIssue({ code: "custom", path: ["filas"], message: "No hay filas que importar." });
+}
+
+/** El cuerpo sin la regla «filas o pagos» (zod no deja ampliar un objeto con reglas): lo amplía `importarComprasConAgrupadoresSchema`. */
+export const importarComprasBaseSchema = z.object({
   modo: z.enum(["previsualizar", "aplicar"], "El modo debe ser previsualizar o aplicar."),
   carga_inicial: z.boolean("carga_inicial debe ser verdadero o falso.").default(false),
   filas: z
     .array(filaImportacionCompraSchema)
-    .min(1, "No hay filas que importar.")
-    .max(MAX_FILAS_IMPORTACION, "Se admiten hasta 10 000 filas por importación."),
+    .max(MAX_FILAS_IMPORTACION, "Se admiten hasta 10 000 filas por importación.")
+    .default([]),
+  /** 08p E2: la hoja `PAGOS` (forma de pago). Con ella, `filas` puede venir vacía: completa compras que ya existen. */
+  pagos: z
+    .array(filaPagoImportacionSchema, "La hoja PAGOS debe ser una lista de filas.")
+    .max(MAX_FILAS_PAGOS, "Se admiten hasta 20 000 filas en la hoja PAGOS.")
+    .default([]),
   mezcla: z
     .array(filaMezclaImportacionSchema)
     .max(MAX_FILAS_MEZCLA, "Se admiten hasta 20 000 filas en la hoja MEZCLA.")
@@ -818,6 +846,7 @@ export const importarComprasSchema = z.object({
   /** 08n (§3.2): lo corregido en pantalla (marca, GML, llegada, entregas, viaje y embarque). Opcional; vacío = ninguna. */
   correcciones: correccionesSchema.optional(),
 });
+export const importarComprasSchema = importarComprasBaseSchema.superRefine(exigirFilasOPagos);
 export type ImportarCompras = z.infer<typeof importarComprasSchema>;
 
 // ─── Lectura (query string; `leerConsulta` descarta los valores vacíos) ───
@@ -879,11 +908,18 @@ export const comprasQuerySchema = z
     sin_aprobacion: bandera("sin_aprobacion"),
     /** 08h: trae `etapas` (historial de etapas) de cada compra, para la hoja `ETAPAS` del Excel; sin ella, `etapas` va vacío. */
     con_etapas: bandera("con_etapas"),
-    /** 08p: `sin` = solo las compras no canceladas sin ninguna parte de pago («Sin forma de pago»). */
-    forma_pago: z.literal("sin", "forma_pago solo admite «sin».").optional(),
+    /**
+     * 08p, siempre sobre compras no canceladas. `sin` = ninguna parte de pago («Sin forma de pago»). E2: `no_cuadra` = las partes no suman el
+     * valor para pagar («Pagos no cuadran»); `con_avisos` = algún aviso de fecha («Revisar fechas de pago»).
+     */
+    forma_pago: z.enum(["sin", "no_cuadra", "con_avisos"], "forma_pago solo admite «sin», «no_cuadra» o «con_avisos».").optional(),
   })
   .refine((v) => v.llegada_desde === undefined || v.llegada_hasta === undefined || v.llegada_desde <= v.llegada_hasta, {
     message: "«llegada_desde» no puede ser posterior a «llegada_hasta».",
     path: ["llegada_hasta"],
   });
 export type ComprasQuery = z.infer<typeof comprasQuerySchema>;
+
+/** `GET /api/compras/pagos?pagados=1` (08p E2): suma las partes pagadas de los últimos 12 meses. */
+export const hojaPagosQuerySchema = z.object({ pagados: bandera("pagados") });
+export type HojaPagosQuery = z.infer<typeof hojaPagosQuerySchema>;

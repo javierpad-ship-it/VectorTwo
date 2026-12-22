@@ -133,6 +133,8 @@ export const MAX_PARTES_PAGO = 24;
 export const TOLERANCIA_CUADRE_PAGOS = 1;
 /** [E2] Aviso de crédito a más de estos días de la última llegada. */
 export const DIAS_CREDITO_LEJOS = 180;
+/** 08p E2: cuántos meses de pagos ya hechos trae la hoja con `?pagados=1`. */
+export const MESES_PAGADOS_HOJA = 12;
 /** Nota de una parte (también el `check` de la base). */
 export const MAX_NOTA_PAGO = 120;
 /** Tope del monto de una parte (`numeric(14,2)` admite hasta 999 999 999 999.99). */
@@ -154,6 +156,8 @@ export const TOLERANCIA_MEZCLA = 0.05;
 export const MAX_RECEPCIONES_POR_LLAMADA = 50;
 export const MAX_FILAS_IMPORTACION = 10_000;
 export const MAX_FILAS_MEZCLA = 20_000;
+/** 08p E2: filas de la hoja `PAGOS` (una por parte). */
+export const MAX_FILAS_PAGOS = 20_000;
 export const MAX_UNIDADES_LINEA = 10_000_000;
 export const MAX_NOMBRE_PROVEEDOR = 120;
 export const MAX_NOTA_PROVEEDOR = 300;

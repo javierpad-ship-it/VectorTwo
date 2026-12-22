@@ -530,7 +530,7 @@ describe("GET /api/compras/pagos", () => {
     const cancelada = sembrarBorrador(C1, { estado: "cancelada" });
     for (const quien of ["comprador1", "planner"] as const) {
       como(quien);
-      const r = await hojaRuta();
+      const r = await hojaRuta(pedir("/compras/pagos"));
       expect(r.status).toBe(200);
       const d = (await leer<HojaPagosApi>(r)).data;
       expect(d.hoy).toBe("2026-12-18");
@@ -542,6 +542,60 @@ describe("GET /api/compras/pagos", () => {
       expect(d.sin_forma_pago.find((s) => s.compra_id === sin.compra)).toMatchObject({ firme: true, valor_para_pagar: 3000, moneda: "PEN", numero_oc: "4601" });
     }
     escenario.usuario = { rol: "sin_sesion", perfil: null } as never;
-    expect((await hojaRuta()).status).toBe(401);
+    expect((await hojaRuta(pedir("/compras/pagos"))).status).toBe(401);
+  });
+});
+
+describe("E2 · filtros de Registro y hoja con pagados", () => {
+  const ids = async (filtro: string) => (await leer<CompraApi[]>(await listar(pedir(`/compras?forma_pago=${filtro}`)))).data.map((c) => c.id);
+
+  it("no_cuadra y con_avisos dejan solo las no canceladas que lo cumplen", async () => {
+    como("comprador1");
+    // La línea sembrada llega en dic-2026 y cuesta S/ 3,000.
+    const limpia = sembrarBorrador(C1, { sin_pagos: true });
+    sembrarPagos(limpia.compra, [{ tipo: "contado", fecha: "2026-12-20", monto: 3000 }]);
+    const noCuadra = sembrarBorrador(C1, { sin_pagos: true });
+    sembrarPagos(noCuadra.compra, [{ tipo: "contado", fecha: "2026-12-20", monto: 2500 }]);
+    const lejos = sembrarBorrador(C1, { sin_pagos: true });
+    sembrarPagos(lejos.compra, [{ tipo: "contado", fecha: "2027-03-20", monto: 3000 }]);
+    const cancelada = sembrarBorrador(C1, { estado: "cancelada", sin_pagos: true });
+    sembrarPagos(cancelada.compra, [{ tipo: "contado", fecha: "2027-03-20", monto: 10 }]);
+    expect(await ids("no_cuadra")).toEqual([noCuadra.compra]);
+    expect(await ids("con_avisos")).toEqual([lejos.compra]);
+  });
+
+  it("R-29 en el detalle: al mover la entrega, la fecha de pago queda igual y el aviso aparece", async () => {
+    como("comprador1");
+    const b = sembrarBorrador(C1, { sin_pagos: true });
+    sembrarPagos(b.compra, [{ tipo: "contado", fecha: "2026-12-20", monto: 3000 }]);
+    const ver = async () => (await leer<CompraApi>(await detalle(pedir(`/compras/${b.compra}`), ctx(b.compra)))).data;
+    expect((await ver()).forma_pago?.avisos).toEqual([]);
+    tablaDe("compra_linea_entregas").find((e) => e.linea_id === b.linea)!.periodo = "2027-06-01";
+    const c = await ver();
+    expect(c.pagos?.[0].fecha).toBe("2026-12-20");
+    expect(c.forma_pago?.avisos.map((a) => a.codigo)).toEqual(["contado_lejos_de_llegada"]);
+  });
+
+  it("R-35 · ?pagados=1 trae lo pagado en 12 meses, también de una cancelada; sin él, no; tc_usd viene siempre", async () => {
+    tablaDe("parametros_teoricos").push({ id: "pt-2", version: 2, igv_pct: 18, tipo_cambio_usd: 3.75 });
+    como("planner");
+    const b = confirmadaDeC1({ sin_pagos: true });
+    sembrarPagos(b.compra, [{ tipo: "contado", fecha: "2026-12-01", monto: 1000, pagado_el: "2026-12-05" }, { tipo: "contado", fecha: "2025-11-01", monto: 2000, pagado_el: "2025-11-15" }]);
+    const x = sembrarBorrador(C1, { estado: "cancelada", etapa: "oc_emitida", sin_pagos: true });
+    sembrarPagos(x.compra, [{ tipo: "contado", fecha: "2026-11-01", monto: 700, pagado_el: "2026-11-02" }, { tipo: "contado", fecha: "2027-01-01", monto: 800 }]);
+    const hoja = async (q: string) => (await leer<HojaPagosApi>(await hojaRuta(pedir(`/compras/pagos${q}`)))).data;
+    const con = await hoja("?pagados=1");
+    expect(con.pagados_desde).toBe("2025-12-18");
+    expect(con.pagos.map((p) => [p.monto, p.compra.cancelada, p.mes])).toEqual([[700, true, "2026-11"], [1000, false, "2026-12"]]);
+    expect(con.tc_usd).toEqual({ valor: 3.75, version: 2 });
+    const sin = await hoja("");
+    expect(sin.pagos).toEqual([]);
+    expect(sin.tc_usd).toEqual({ valor: 3.75, version: 2 });
+    expect((await hojaRuta(pedir("/compras/pagos?pagados=si"))).status).toBe(400);
+  });
+
+  it("tc_usd es null si no hay tipo de cambio vigente", async () => {
+    como("comprador1");
+    expect((await leer<HojaPagosApi>(await hojaRuta(pedir("/compras/pagos")))).data.tc_usd).toBeNull();
   });
 });

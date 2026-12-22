@@ -15,7 +15,8 @@ import { leerConsulta } from "@/lib/intercompany/rutas";
  * Ficha 08b (aditivo): `?viaje_id=<uuid>|sin_viaje&embarque_id=<uuid>` filtran por viaje y por embarque (el viaje activo llega explícito: esta
  * ruta nunca lee la cookie, R22); 08b-1b: cada compra trae además `numero_oc`, `linea_de_tiempo` y `proximo_hito`; cada compra trae su `viaje` y, en cada entrega, `asignaciones` (embarque y paquete) y `sin_embarque`.
  * 08p: cada compra trae `forma_pago` (modalidad, cuadre y avisos; sin las partes, que van en el detalle) y `pagos_revision`;
- * `?forma_pago=sin` deja las no canceladas sin ninguna parte de pago.
+ * `?forma_pago=` deja solo las no canceladas: `sin` (ninguna parte de pago), `no_cuadra` (no suman el valor para pagar) o `con_avisos` (alguna
+ * fecha de pago por revisar).
  */
 export async function GET(request: NextRequest) {
   const { perfil, rol, response } = await requireUser();

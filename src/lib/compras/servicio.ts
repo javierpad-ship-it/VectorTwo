@@ -85,7 +85,9 @@ import {
   rpcGuardarLinea,
   rpcQuitarLinea,
   leerOcDeCompra,
+  rpcCompletarPagosCompra,
   rpcImportarCompra,
+  rpcImportarCompraConPagos,
   rpcQuitarRecepcion,
   rpcRegistrarRecepciones,
   leerCatalogo,
@@ -177,7 +179,19 @@ import {
 } from "./etapas";
 import { argsEditarOc, avisosDeOc, ERROR_MOTIVO_OC, errorDeOc, exigeMotivoOc, interpretarResultadoOc, mensajeOcGuardadaSinEmitir, normalizarOc, ocAlEmitir } from "./oc";
 import { historial as ordenarHistorial } from "./eventos";
-import { calcularFormaPago, errorDeMotivoPago, errorDePagoDb, pagosApi, type ErrorPago } from "./pagos";
+import { calcularFormaPago, conAvisosDeFecha, errorDeMotivoPago, errorDePagoDb, llegadasDeCompra, pagosApi, type ErrorPago } from "./pagos";
+import {
+  evaluarPagosImportacion,
+  formasDePagoDelReporte,
+  motivoImportacion,
+  payloadConPagos,
+  reportePagosAplicado,
+  resultadoDeBase,
+  TEXTO_PAGOS_COMPRA_NO_APLICADA,
+  TEXTO_PAGOS_NO_GUARDADOS,
+  type PlanPagosImportar,
+  type ResultadoAplicacionPagos,
+} from "./pagos-importar";
 import {
   compraExentaDeContacto,
   exigeContactoProveedor,
@@ -773,6 +787,9 @@ export function armarCompraApi(p: PartesCompra, ctx: ContextoLectura): CompraApi
     etapa,
     moneda: compra.moneda === "USD" ? "USD" : "PEN",
     hoy: ctx.hoy,
+    // E2 (§5.3): contra los meses de entrega VIGENTES; si se mueve un embarque, las fechas de pago no cambian pero el aviso aparece solo.
+    fecha_compra: compra.fecha_compra,
+    llegadas: llegadasDeCompra(activas.flatMap((l) => p.entregas.get(l.id) ?? [])),
   });
   return {
     id: compra.id,
@@ -925,6 +942,9 @@ export async function listarCompras(d: Db, usuario: UsuarioCompras, q: ComprasQu
       },
       ctx.data
     );
+    // 08p E2: «Pagos no cuadran» y «Revisar fechas de pago» miran la forma de pago ya calculada, también solo en compras no canceladas.
+    if (q.forma_pago === "no_cuadra" && (compra.estado === "cancelada" || api.forma_pago?.cuadre !== "no_cuadra")) continue;
+    if (q.forma_pago === "con_avisos" && (compra.estado === "cancelada" || !api.forma_pago || !conAvisosDeFecha(api.forma_pago))) continue;
     if (!cumpleFiltros(api, datos.data, q, ctx.data)) continue;
     salida.push(api);
   }
@@ -1302,8 +1322,9 @@ async function catalogoCaptura(d: Db): Promise<Salida<CatalogoCaptura>> {
 
 /** El estado del mundo que necesita `previsualizarImportacionCompras`, leído FRESCO (nada de caché: se decide `igual` o `nueva` con él). */
 async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras>> {
-  const [catalogo, datos, conOc] = await Promise.all([catalogoCaptura(d), leerDatosCompras(d), leerComprasConOc(d)]);
+  const [catalogo, datos, conOc, igv] = await Promise.all([catalogoCaptura(d), leerDatosCompras(d), leerComprasConOc(d), leerIgvVigente(d)]);
   if (catalogo.respuesta) return falla(catalogo.respuesta);
+  if (igv.error) return fallaDb(igv.error, "compras: leer el IGV vigente");
   if (datos.error) return fallaDb(datos.error, "compras: leer las compras");
   if (conOc.error) return fallaDb(conOc.error, "compras: leer las OC vivas");
 
@@ -1321,6 +1342,8 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
       contenido: contenidoDeLinea(l, compra, datos.data),
     });
   }
+  const pagosDe = agrupar(datos.data.pagos ?? [], (p) => p.compra_id);
+  const lineasDe = agrupar(datos.data.lineas.filter((l) => l.activo), (l) => l.compra_id);
   const comprasExistentes: CompraExistente[] = datos.data.compras.map((c) => ({
     id: c.id,
     numero: c.numero,
@@ -1337,6 +1360,11 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
     origen: c.origen,
     // 08k (§2.4): una fila que agrega a una compra exenta entra aunque su proveedor no tenga contacto.
     created_at: c.created_at,
+    // 08p E2: lo que ya tiene de forma de pago y las líneas que miran el valor para pagar (hoja PAGOS).
+    pagos: pagosDe.get(c.id) ?? [],
+    pagos_con_igv: c.pagos_con_igv === true,
+    pagos_revision: typeof c.pagos_revision === "number" ? c.pagos_revision : 0,
+    lineas_valor: lineasDe.get(c.id) ?? [],
   }));
   const nombreProveedor = new Map(datos.data.proveedores.map((p) => [p.id, p.nombre]));
   const ocsVivas: OcViva[] = conOc.data.flatMap((c) =>
@@ -1350,6 +1378,7 @@ async function estadoImportacion(d: Db): Promise<Salida<EstadoImportacionCompras
     compras: comprasExistentes,
     lineas_existentes: lineasExistentes,
     ocs_vivas: ocsVivas,
+    igv_pct: igv.data,
   });
 }
 
@@ -1393,6 +1422,8 @@ const MENSAJE_MOTIVO_CARGA_INICIAL = "Escribe el motivo de la carga inicial (has
  * dice qué se omite y por qué; `aplicar` hace lo mismo y llama a `importar_compra` UNA vez por compra (todo o nada por compra): un
  * corte deja las compras ya aplicadas completas y las demás sin aplicar, y reimportar completa lo que falta (las aplicadas dan `igual`).
  * El aviso `exceso` lo calcula `calcularExceso` (con el flujo) si se pasa; sin él, no hay aviso.
+ * 08p E2: la hoja `PAGOS` (`cuerpo.pagos`) se evalúa con el plan final de `COMPRAS`, igual en la vista previa y al aplicar. Una compra del plan se
+ * importa con sus pagos en la misma transacción; una que ya existe y no recibe líneas se completa con `completar_pagos_compra`.
  */
 export async function importarCompras(
   d: Db,
@@ -1460,20 +1491,45 @@ export async function importarCompras(
     ...resultado,
     reporte: completarReporteCorrecciones(resultado.reporte, { originales: filasOriginales, correccion, resoluciones: cuerpo.resoluciones_proveedor ?? [] }, catalogoCorrecciones),
   };
-  if (cuerpo.modo === "previsualizar") return listo({ ...resultado.reporte, agrupadores: evaluacion?.filas ?? [] });
+  // 08p E2 (§3.7): la hoja PAGOS, con el plan ya final (una compra que se quedó sin líneas nuevas no se crea y no recibe pagos).
+  const hoy = hoyLima();
+  const pagos = evaluarPagosImportacion(cuerpo.pagos ?? [], resultado, estado.data, {
+    usuario: { id: usuario.id, rol: usuario.rol },
+    carga_inicial: cuerpo.carga_inicial,
+    hoy,
+    resoluciones: cuerpo.resoluciones_proveedor ?? [],
+    filas_compras: correccion.filas,
+  });
+  resultado = { ...resultado, reporte: { ...resultado.reporte, compras_a_crear: formasDePagoDelReporte(resultado.reporte.compras_a_crear, resultado, estado.data, pagos, hoy) } };
+  if (cuerpo.modo === "previsualizar") return listo({ ...resultado.reporte, agrupadores: evaluacion?.filas ?? [], pagos: pagos.reporte });
 
   const respuestas: ResultadoAplicacionCompra[] = [];
+  const respuestasPagos: ResultadoAplicacionPagos[] = [];
+  const planPagos = new Map(pagos.planes.map((p) => [p.clave, p]));
+  const motivoPagos = motivoImportacion(cuerpo.archivo_nombre);
   const importadas = new Map<string, string>();
+  let cortado = false;
   for (const compra of resultado.compras) {
-    const r = await rpcImportarCompra(d, argsImportarCompra(compra, actorImportarDe(usuario)));
+    const args = argsImportarCompra(compra, actorImportarDe(usuario));
+    const plan = planPagos.get(compra.clave);
+    let r = plan ? await rpcImportarCompraConPagos(d, { p_compra: payloadConPagos(args.p_compra, plan, motivoPagos), p_actor: args.p_actor }) : await rpcImportarCompra(d, args);
+    let pagosRechazados = false;
+    if (plan && r.error && errorDeRpcPago(r)) {
+      // Última barrera: la base no admitió los pagos (CP002, CP003) y deshizo la compra entera. I5: la compra entra igual, sin forma de pago.
+      pagosRechazados = true;
+      r = await rpcImportarCompra(d, args);
+    }
     if (r.error) {
       // Un fallo de la base (no un motivo de negocio) corta: las que siguen quedan sin aplicar y se avisa; reimportar las completa.
       const { status, mensaje } = describirErrorDb(r.error.code, r.error.message, r.error.details);
       if (status >= 500) registrarErrorDb(r.error, "compras: importar");
       respuestas.push({ clave: compra.clave, ok: false, motivo: "error", mensaje });
+      if (plan) respuestasPagos.push({ clave: compra.clave, ok: false, texto: TEXTO_PAGOS_COMPRA_NO_APLICADA });
+      cortado = true;
       break;
     }
     const i = interpretarResultadoFuncion(r.data);
+    if (plan) respuestasPagos.push(respuestaDePagos(compra.clave, i.ok, pagosRechazados ? null : i.ok ? i.datos.pagos : null));
     if (i.ok) {
       importadas.set(compra.clave, i.compra_id);
       respuestas.push({ clave: compra.clave, ok: true, compra_id: i.compra_id, numero: typeof i.datos.numero === "string" ? i.datos.numero : "" });
@@ -1489,6 +1545,8 @@ export async function importarCompras(
       respuestas.push({ clave: compra.clave, ok: false, motivo, mensaje });
     }
   }
+  // 08p E2: las compras que ya existían y no reciben líneas (también con la OC emitida), cada una en su transacción.
+  if (!cortado) respuestasPagos.push(...(await completarPagosImportados(d, usuario, pagos.planes, motivoPagos)));
   // Las otras dos transacciones de §3.9: un corte deja la compra sin agrupador y el reporte lo dice; reimportar lo completa.
   const filasAgrupador = agrupadores && evaluacion ? await agrupadores.aplicar(evaluacion, importadas) : [];
   // La cuarta llamada (§3.7): la OC va fuera de la huella y en su propia transacción por compra; un corte deja la compra sin OC y
@@ -1498,10 +1556,58 @@ export async function importarCompras(
   for (const r of respuestas) if (r.ok) numeros.set(r.clave, { id: r.compra_id, numero: r.numero });
   const aplicado = reporteAplicado(resultado, respuestas);
   const oc = reporteOcAplicada(aplicado.oc, resultado.ocs, ocs, numeros);
-  // 08p (§3.7): las compras creadas o con líneas nuevas que quedaron sin forma de pago (el importador de la E1 no la trae). Una falla de esta
+  const reportePagos = reportePagosAplicado(pagos, respuestasPagos, numeros);
+  // La forma de pago de cada compra, con lo que de verdad se escribió (`null` si al final quedó sin ella).
+  const quedo = new Map(reportePagos.compras.filter((c) => planPagos.has(c.clave)).map((c) => [c.clave, c.resultado]));
+  const comprasACrear = aplicado.compras_a_crear.map((c) => {
+    const x = quedo.get(c.clave);
+    // `pagos_distintos` aquí es una carrera: alguien definió OTRA forma de pago entre la lectura y el candado, y no se sabe cuál.
+    return x === "pagos_omitidos" ? { ...c, forma_pago: null } : x === "pagos_distintos" ? { ...c, forma_pago: undefined } : c;
+  });
+  // 08p (§3.7): las compras creadas o con líneas nuevas que quedaron sin forma de pago (no venía en PAGOS o no se pudo escribir). Una falla de esta
   // lectura no deshace nada: la importación ya quedó; la lista sale vacía y Registro sigue mostrando el chip «Sin forma de pago».
   const sinForma = await sinFormaDePagoImportadas(d, resultado, aplicado.aplicadas);
-  return listo({ ...aplicado, ...(oc === undefined ? {} : { oc }), agrupadores: filasAgrupador, sin_forma_de_pago: sinForma });
+  return listo({ ...aplicado, compras_a_crear: comprasACrear, ...(oc === undefined ? {} : { oc }), agrupadores: filasAgrupador, sin_forma_de_pago: sinForma, pagos: reportePagos });
+}
+
+/** Qué pasó con los pagos de una compra del plan que se mandó con ellos: lo que dijo la base, o por qué no se escribieron. */
+function respuestaDePagos(clave: string, compraOk: boolean, pagos: unknown): ResultadoAplicacionPagos {
+  if (!compraOk) return { clave, ok: false, texto: TEXTO_PAGOS_COMPRA_NO_APLICADA };
+  const resultado = resultadoDeBase(pagos);
+  return resultado ? { clave, ok: true, resultado } : { clave, ok: false, texto: TEXTO_PAGOS_NO_GUARDADOS };
+}
+
+/**
+ * 08p E2: una llamada a `completar_pagos_compra` por compra existente del plan de pagos sin líneas nuevas. Un motivo de negocio (alguien la
+ * cambió, la canceló…) o un rechazo de los pagos se informa y sigue con la siguiente; un fallo de la base corta (las que quedan salen como no
+ * guardadas y reimportar las completa). Ninguna respuesta lleva el detalle de la base: queda en el log.
+ */
+async function completarPagosImportados(d: Db, usuario: UsuarioCompras, planes: readonly PlanPagosImportar[], motivo: string): Promise<ResultadoAplicacionPagos[]> {
+  const respuestas: ResultadoAplicacionPagos[] = [];
+  for (const p of planes) {
+    if (p.via !== "completar" || p.compra_id === null) continue;
+    const r = await rpcCompletarPagosCompra(d, {
+      p_compra: p.compra_id,
+      p_pagos_revision: p.pagos_revision,
+      p_con_igv: p.con_igv,
+      p_pagos: p.partes,
+      p_motivo: motivo,
+      p_actor: actorImportarDe(usuario),
+    });
+    const rechazo = errorDeRpcPago(r);
+    if (rechazo) {
+      respuestas.push({ clave: p.clave, ok: false, texto: r.error ? TEXTO_PAGOS_NO_GUARDADOS : rechazo.mensaje });
+      continue;
+    }
+    if (r.error) {
+      registrarErrorDb(r.error, "compras: completar la forma de pago importada");
+      break;
+    }
+    const datos = r.data !== null && typeof r.data === "object" && !Array.isArray(r.data) ? (r.data as Record<string, unknown>) : {};
+    if (datos.ok !== true) console.error(`compras: completar la forma de pago importada: respuesta inesperada de la base (${typeof datos.motivo === "string" ? datos.motivo : "desconocido"})`);
+    respuestas.push(respuestaDePagos(p.clave, true, datos.ok === true ? datos.pagos : null));
+  }
+  return respuestas;
 }
 
 /** 08p: de las compras aplicadas, las que no tienen ninguna parte de pago, con su etapa leída de la base. */
@@ -2006,6 +2112,8 @@ async function planConfirmar(
         etapa: etapaDeCompra({ estado, etapa: c.etapa }),
         moneda: c.moneda === "USD" ? "USD" : "PEN",
         hoy,
+        fecha_compra: c.fecha_compra,
+        llegadas: llegadasDeCompra(lineas.flatMap((l) => l.entregas)),
       }),
       pagos: pagosApi(partesPago, hoy),
     };

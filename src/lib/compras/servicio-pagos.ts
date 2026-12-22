@@ -1,11 +1,13 @@
 import "server-only";
 import { falla, fallaDb, fallaMensaje, listo, type Db, type Salida } from "@/lib/proyeccion/servicio-base";
+import { sumarMesesAFecha } from "@/lib/curvas/red";
 import { hoyLima } from "@/lib/tiendas/estado";
 import { actorCaptura } from "./captura";
 import {
   leerDatosHojaPagos,
   leerFormaPagoDeCompra,
   leerIgvVigente,
+  leerParametrosPagoVigentes,
   rpcDesmarcarPagoCompra,
   rpcGuardarPagosCompra,
   rpcMarcarPagoCompra,
@@ -13,12 +15,12 @@ import {
   type RespuestaRpc,
 } from "./consultas";
 import { etapaDeCompra } from "./etapas";
-import type { DesmarcarPago, GuardarPagos, MarcarPago } from "./esquemas";
+import type { DesmarcarPago, GuardarPagos, HojaPagosQuery, MarcarPago } from "./esquemas";
 import { armarHojaPagos, type CompraParaHoja } from "./pagos-hoja";
-import { calcularFormaPago, errorDeMotivoPago, errorDePago, interpretarResultadoPago, pagosApi, redondear2, resumenEdicionPagos, type ErrorPago } from "./pagos";
+import { calcularFormaPago, errorDeMotivoPago, errorDePago, interpretarResultadoPago, llegadasDeCompra, pagosApi, redondear2, resumenEdicionPagos, type ErrorPago } from "./pagos";
 import { compraEsMia, puedeDesmarcarPagado, puedeMarcarPagado, rechazoEditarPagos } from "./permisos";
 import { contextoMisCompras, errorDeRpcPago, fallaPago, payloadFormaPago, type UsuarioCompras } from "./servicio";
-import { ESTADOS_COMPRA, type EstadoCompra, type Moneda } from "./tipos";
+import { ESTADOS_COMPRA, MESES_PAGADOS_HOJA, type EstadoCompra, type Moneda } from "./tipos";
 import type { FormaPagoApi, HojaPagosApi, PagoApi, RespuestaDesmarcarPagoApi, RespuestaGuardarPagosApi, RespuestaMarcarPagoApi } from "./tipos-api";
 
 /**
@@ -50,6 +52,9 @@ function armarFormaPago(f: FormaPagoDeCompraDb, igvPct: number | null, hoy: stri
     etapa,
     moneda: monedaDe(f.compra.moneda),
     hoy,
+    fecha_compra: f.compra.fecha_compra,
+    // La lectura solo trae las entregas de las líneas activas.
+    llegadas: llegadasDeCompra(f.entregas),
   });
   return { pagos: pagosApi(f.pagos, hoy), forma_pago };
 }
@@ -192,16 +197,21 @@ export async function desmarcarPago(d: Db, usuario: UsuarioCompras, id: string, 
 
 /**
  * `GET /api/compras/pagos` (R-20 a R-24): las partes SIN PAGAR de las compras no canceladas y las compras sin forma de pago, con «Mis compras»
- * y los permisos de quien pregunta. Los filtros y la agregación por moneda, tipo y mes los hace la pantalla (`agregarHojaPagos`).
+ * y los permisos de quien pregunta. Los filtros y la agregación por moneda, tipo y mes los hace la pantalla (`agregarHojaPagos`). E2: siempre el
+ * tipo de cambio vigente (`tc_usd`); con `pagados`, además lo pagado en los últimos 12 meses por su fecha REAL (R-35), también de compras
+ * canceladas.
  */
-export async function leerHojaPagos(d: Db, usuario: UsuarioCompras): Promise<Salida<HojaPagosApi>> {
-  const [datos, igv, mias] = await Promise.all([leerDatosHojaPagos(d), leerIgvVigente(d), contextoMisCompras(d, usuario)]);
+export async function leerHojaPagos(d: Db, usuario: UsuarioCompras, consulta: HojaPagosQuery = { pagados: false }): Promise<Salida<HojaPagosApi>> {
+  const hoy = hoyLima();
+  const [datos, igv, mias] = await Promise.all([leerDatosHojaPagos(d, { con_canceladas: consulta.pagados }), leerParametrosPagoVigentes(d), contextoMisCompras(d, usuario)]);
   if (datos.error) return fallaDb(datos.error, "compras: leer la hoja de pagos");
   if (igv.error) return fallaDb(igv.error, "compras: leer el IGV vigente");
   if (mias.respuesta) return falla(mias.respuesta);
 
   const lineasPorCompra = new Map<string, (typeof datos.data.lineas)[number][]>();
   for (const l of datos.data.lineas) if (l.activo) lineasPorCompra.set(l.compra_id, [...(lineasPorCompra.get(l.compra_id) ?? []), l]);
+  const entregasPorLinea = new Map<string, (typeof datos.data.entregas)[number][]>();
+  for (const e of datos.data.entregas) entregasPorLinea.set(e.linea_id, [...(entregasPorLinea.get(e.linea_id) ?? []), e]);
   const gmlPorLinea = new Map<string, Set<string>>();
   for (const r of datos.data.repartos) gmlPorLinea.set(r.linea_id, (gmlPorLinea.get(r.linea_id) ?? new Set()).add(r.genero_mundo_linea_id));
   const pagosPorCompra = new Map<string, (typeof datos.data.pagos)[number][]>();
@@ -223,7 +233,9 @@ export async function leerHojaPagos(d: Db, usuario: UsuarioCompras): Promise<Sal
         moneda: c.moneda,
         pagos_con_igv: c.pagos_con_igv === true,
         usuario_nombre: c.usuario_nombre,
+        fecha_compra: c.fecha_compra,
       },
+      llegadas: llegadasDeCompra(lineas.flatMap((l) => entregasPorLinea.get(l.id) ?? [])),
       proveedor: { id: c.proveedor_id, nombre: prov?.nombre ?? "Proveedor", es_intercompany: prov?.es_intercompany === true },
       lineas,
       pagos: pagosPorCompra.get(c.id) ?? [],
@@ -234,5 +246,6 @@ export async function leerHojaPagos(d: Db, usuario: UsuarioCompras): Promise<Sal
       ),
     };
   });
-  return listo(armarHojaPagos(compras, { hoy: hoyLima(), igv_pct: igv.data, usuario: { rol: usuario.rol } }));
+  const pagadosDesde = consulta.pagados ? sumarMesesAFecha(hoy, -MESES_PAGADOS_HOJA) : null;
+  return listo({ ...armarHojaPagos(compras, { hoy, igv_pct: igv.data.igv_pct, usuario: { rol: usuario.rol }, pagados_desde: pagadosDesde }), tc_usd: igv.data.tc_usd });
 }

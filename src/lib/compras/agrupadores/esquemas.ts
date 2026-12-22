@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { celdaTexto, MAX_CELDA_NOTA } from "@/lib/api/celdas";
-import { fechaSchema as fechaIso, importarComprasSchema, filaImportacionCompraSchema } from "@/lib/compras/esquemas";
+import { exigirFilasOPagos, fechaSchema as fechaIso, importarComprasBaseSchema, filaImportacionCompraSchema } from "@/lib/compras/esquemas";
 import { MAX_FILAS_IMPORTACION, MAX_UNIDADES_LINEA } from "@/lib/compras/tipos";
 import { mesSchema as mesIso } from "@/lib/intercompany/esquemas";
 import {
@@ -655,12 +655,14 @@ export const filaImportacionCompraConAgrupadoresSchema = filaImportacionCompraSc
 export type FilaImportacionCompraConAgrupadores = z.infer<typeof filaImportacionCompraConAgrupadoresSchema>;
 
 /** `importarComprasSchema` de M8 con las filas que traen las tres columnas nuevas (el resto, igual). */
-export const importarComprasConAgrupadoresSchema = importarComprasSchema.extend({
-  filas: z
-    .array(filaImportacionCompraConAgrupadoresSchema)
-    .min(1, "No hay filas que importar.")
-    .max(MAX_FILAS_IMPORTACION, "Se admiten hasta 10 000 filas por importación."),
-});
+export const importarComprasConAgrupadoresSchema = importarComprasBaseSchema
+  .extend({
+    filas: z
+      .array(filaImportacionCompraConAgrupadoresSchema)
+      .max(MAX_FILAS_IMPORTACION, "Se admiten hasta 10 000 filas por importación.")
+      .default([]),
+  })
+  .superRefine(exigirFilasOPagos);
 export type ImportarComprasConAgrupadores = z.infer<typeof importarComprasConAgrupadoresSchema>;
 
 // ─── Lectura (query string; el lector de cada módulo descarta los valores vacíos) ───

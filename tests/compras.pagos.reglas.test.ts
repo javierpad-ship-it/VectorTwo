@@ -2,12 +2,15 @@ import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { crearCompraSchema, desmarcarPagoSchema, guardarPagosSchema, marcarPagoSchema, partesSchema } from "@/lib/compras/esquemas";
 import { errorDeEtapa, puedeCambiarEtapa, type CompraParaEtapa } from "@/lib/compras/etapas";
 import {
+  avisosDeFechaPago,
   calcularFormaPago,
+  conAvisosDeFecha,
   costoVigente,
   errorDeMotivoPago,
   errorDePagoDb,
   fechaPagoCorta,
   interpretarResultadoPago,
+  llegadasDeCompra,
   modalidadDeTipos,
   pagosApi,
   resumenEdicionPagos,
@@ -20,7 +23,7 @@ import { puede, puedeDesmarcarPagado, puedeEditarPagos, puedeMarcarPagado, recha
 import { ETIQUETA_ACCION_EVENTO, ESTADO_HTTP_ERROR_PAGO, MENSAJE_ERROR_PAGO, type CodigoErrorPago } from "@/lib/compras/tipos-api";
 
 /**
- * Ficha 08p, reglas puras de la forma de pago (R-1 a R-12 y R-26). Hoy 2026-12-18 e IGV vigente 18 %. Datos inventados:
+ * Ficha 08p, reglas puras de la forma de pago (R-1 a R-12 y R-26; E2: R-28 y R-29). Hoy 2026-12-18 e IGV vigente 18 %. Datos inventados:
  *  - C-000201: USD, negociación, creada por C1; dos líneas de 500 u a US$ 12.00 (costo vigente 12,000.00), sin IGV.
  *  - C-000202: PEN, confirmada (OC emitida), costo vigente S/ 8,000.00; con IGV, valor para pagar S/ 9,440.00.
  */
@@ -367,5 +370,73 @@ describe("R-26 · casilla «Pagos con IGV» y resumen del evento editar_pagos", 
     expect(guardarPagosSchema.safeParse({ pagos_revision: 2, pagos }).success).toBe(false);
     expect(guardarPagosSchema.safeParse({ pagos_con_igv: true, pagos }).success).toBe(false);
     expect(guardarPagosSchema.safeParse({ pagos_revision: -1, pagos_con_igv: true, pagos }).success).toBe(false);
+  });
+});
+
+describe("R-28 · avisos de fecha contra la compra y las llegadas (E2, §5.3)", () => {
+  // C-000201: compra del 10-dic-26, entregas en mar-2027.
+  const mar = { desde: "2027-03", hasta: "2027-03" };
+  const f = (partes: ParteGuardada[], o: Partial<EntradaFormaPago> = {}) => calcularFormaPago(c201(partes, { fecha_compra: "2026-12-10", llegadas: mar, ...o }));
+  const deFecha = (partes: ParteGuardada[], o: Partial<EntradaFormaPago> = {}) => f(partes, o).avisos.filter((a) => a.codigo !== "pagos_no_cuadran").map((a) => a.codigo);
+
+  it("adelanto del 15-abr-27, contado del 10-may-27 y crédito del 30-nov-27 avisan; crédito del 30-abr-27, no", () => {
+    expect(deFecha([parte("adelanto", "2027-04-15", 12000)])).toEqual(["adelanto_despues_de_llegada"]);
+    expect(deFecha([parte("contado", "2027-05-10", 12000)])).toEqual(["contado_lejos_de_llegada"]);
+    expect(deFecha([parte("credito", "2027-11-30", 12000)])).toEqual(["credito_lejos_de_llegada"]);
+    expect(deFecha([parte("credito", "2027-04-30", 12000)])).toEqual([]);
+  });
+
+  it("textos con los meses de llegada; con una sola llegada no dice «entre»", () => {
+    const texto = (tipo: string, fecha: string, llegadas = mar) => avisosDeFechaPago({ tipo, fecha }, { llegadas }).map((a) => a.texto);
+    expect(texto("adelanto", "2027-04-15")).toEqual(["Un adelanto se paga antes de que llegue la mercadería (llega en mar-27)."]);
+    expect(texto("contado", "2027-05-10")).toEqual(["El contado se paga al recibir: la mercadería llega en mar-27."]);
+    expect(texto("contado", "2027-09-10", { desde: "2027-03", hasta: "2027-06" })).toEqual(["El contado se paga al recibir: la mercadería llega entre mar-27 y jun-27."]);
+    expect(texto("credito", "2027-11-30")).toEqual(["Queda a más de 180 días de la última llegada."]);
+    expect(avisosDeFechaPago({ tipo: "credito", fecha: "2026-12-09" }, { fecha_compra: "2026-12-10" })).toEqual([{ codigo: "pago_antes_de_compra", texto: "Es anterior a la fecha de la compra." }]);
+  });
+
+  it("los bordes no avisan: último día de L1, 1.º del mes anterior, último del siguiente y 180 días justos", () => {
+    const ok = (tipo: string, fecha: string) => avisosDeFechaPago({ tipo, fecha }, { llegadas: mar }).length === 0;
+    expect([ok("adelanto", "2027-03-31"), ok("adelanto", "2027-04-01")]).toEqual([true, false]);
+    expect([ok("contado", "2027-01-31"), ok("contado", "2027-02-01"), ok("contado", "2027-04-30"), ok("contado", "2027-05-01")]).toEqual([false, true, true, false]);
+    // 31-mar-27 + 180 días = 27-set-27.
+    expect([ok("credito", "2027-09-27"), ok("credito", "2027-09-28")]).toEqual([true, false]);
+    // El cruce de año: llegada en ene-2027, contado desde el 1-dic-26.
+    expect(avisosDeFechaPago({ tipo: "contado", fecha: "2026-12-01" }, { llegadas: { desde: "2027-01", hasta: "2027-01" } })).toEqual([]);
+  });
+
+  it("un adelanto posterior a un contado avisa una vez, para la compra; anterior a la compra, por parte", () => {
+    const a = f([parte("adelanto", "2027-03-20", 6000), parte("contado", "2027-03-10", 6000)]).avisos;
+    expect(a).toEqual([{ codigo: "adelanto_despues_de_credito", pago_id: null, texto: "Hay un adelanto después de un pago de contado o de crédito." }]);
+    const previa = parte("adelanto", "2026-12-01", 12000);
+    expect(f([previa]).avisos.map((x) => [x.codigo, x.pago_id])).toEqual([["pago_en_pasado", previa.id], ["pago_antes_de_compra", previa.id]]);
+  });
+
+  it("sin entregas no hay avisos de llegada; una parte pagada y una compra desestimada, tampoco", () => {
+    expect(deFecha([parte("adelanto", "2027-04-15", 12000)], { llegadas: null })).toEqual([]);
+    expect(deFecha([parte("adelanto", "2027-04-15", 12000, { pagado_el: "2026-12-15" })])).toEqual([]);
+    expect(deFecha([parte("adelanto", "2027-04-15", 12000)], { etapa: "desestimada" })).toEqual([]);
+  });
+
+  it("conAvisosDeFecha: los de fecha sí, el cuadre solo no", () => {
+    expect(conAvisosDeFecha(f([parte("adelanto", "2027-04-15", 12000)]))).toBe(true);
+    const soloCuadre = f([parte("adelanto", "2027-02-15", 100)]);
+    expect(soloCuadre.cuadre).toBe("no_cuadra");
+    expect(conAvisosDeFecha(soloCuadre)).toBe(false);
+  });
+
+  it("llegadasDeCompra: primer y último mes de las entregas activas", () => {
+    expect(llegadasDeCompra([{ periodo: "2027-05-01" }, { periodo: "2027-03-01", activo: true }, { periodo: "2027-01-01", activo: false }])).toEqual({ desde: "2027-03", hasta: "2027-05" });
+    expect(llegadasDeCompra([])).toBeNull();
+  });
+});
+
+describe("R-29 · mover el embarque no mueve los pagos: el aviso aparece solo", () => {
+  it("de mar a jun-2027, el contado del 20-mar-27 conserva su fecha y gana contado_lejos_de_llegada", () => {
+    const partes = [parte("contado", "2027-03-20", 12000)];
+    const con = (mes: string) => calcularFormaPago(c201(partes, { fecha_compra: "2026-12-10", llegadas: { desde: mes, hasta: mes } })).avisos.map((a) => a.codigo);
+    expect(con("2027-03")).toEqual([]);
+    expect(con("2027-06")).toEqual(["contado_lejos_de_llegada"]);
+    expect(partes[0].fecha).toBe("2027-03-20");
   });
 });

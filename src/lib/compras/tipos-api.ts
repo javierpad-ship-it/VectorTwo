@@ -877,6 +877,78 @@ export type CompraImportacionApi = {
   lineas_nuevas: number;
   /** Si la compra ya existe (no cancelada) y el archivo solo agrega líneas. */
   existente: { compra_id: string; numero: string } | null;
+  /**
+   * 08p E2 (§3.7): la forma de pago con la que QUEDA la compra: la de la hoja `PAGOS` si se escribe, o la que ya tenía guardada. `null` = «se
+   * importará sin forma de pago». La API la manda siempre; opcional en el tipo por los fixtures.
+   */
+  forma_pago?: FormaPagoImportacionApi | null;
+};
+
+// ─── 08p E2: hoja PAGOS del importador (§3.7) ───
+
+/** La forma de pago de una compra en el reporte: `total` = Σ montos; `cuadre` contra el valor para pagar con las líneas que quedan. */
+export type FormaPagoImportacionApi = {
+  modalidad: ModalidadPago;
+  partes: { adelanto: number; contado: number; credito: number };
+  con_igv: boolean;
+  total: number;
+  valor_para_pagar: number | null;
+  cuadre: CuadrePago;
+};
+
+/** Qué pasa (vista previa) o qué pasó (aplicar) con la forma de pago de una compra de la hoja `PAGOS`. */
+export type ResultadoPagosImportacion =
+  /** Compra nueva: se crea con su forma de pago. */
+  | "pagos_definidos"
+  /** Compra que ya existía sin forma de pago: se completa. */
+  | "pagos_completados"
+  /** Ya tenía exactamente esa forma de pago: nada que hacer. */
+  | "pagos_sin_cambios"
+  /** Ya tenía otra forma de pago: no se toca. */
+  | "pagos_distintos"
+  /** No se escribe por los avisos de sus filas; si la compra es nueva, se importa sin forma de pago. */
+  | "pagos_omitidos";
+
+export type CodigoAvisoPagosImportacion =
+  | "pago_invalido"
+  | "modalidad_no_admitida"
+  | "pagado_no_admitido"
+  | "pago_sin_compra"
+  | "compra_ambigua"
+  | "pagos_sin_permiso"
+  | "pagos_distintos"
+  | "pagos_no_cuadran"
+  /** Solo al aplicar: no se pudo escribir (la compra no se aplicó, alguien la cambió o falló la base). */
+  | "pago_no_aplicado";
+
+/** Un aviso de la hoja `PAGOS`. `fila` es de ESA hoja (1 = primera fila de datos), nunca de `COMPRAS`: por eso no van en `omitidas`. */
+export type AvisoPagosImportacionApi = { fila: number; codigo: CodigoAvisoPagosImportacion; texto: string; proveedor: string; referencia: string };
+
+/** Una compra de la hoja `PAGOS` (existe en Vector2 o la crea este archivo). */
+export type PagosCompraImportacionApi = {
+  /** `PROVEEDOR|REFERENCIA`, la misma de `compras_a_crear`. */
+  clave: string;
+  proveedor: string;
+  referencia: string;
+  /** `null` = la crea este archivo (al aplicar ya trae su id y su número). */
+  compra: { id: string; numero: string } | null;
+  /** Filas de la hoja `PAGOS`. */
+  filas: number[];
+  resultado: ResultadoPagosImportacion;
+  /** La del archivo; `null` si `pagos_omitidos`. */
+  forma_pago: FormaPagoImportacionApi | null;
+  /** `true` si `CON_IGV` venía vacío y se propuso por la moneda (PEN con IGV, USD sin IGV). */
+  con_igv_propuesto: boolean;
+  /** Cuántas partes entran como ya pagadas (`PAGADO_EL`). */
+  partes_pagadas: number;
+};
+
+export type PagosImportacionApi = {
+  /** Filas con algo escrito en la hoja `PAGOS`. */
+  filas: number;
+  totales: Record<ResultadoPagosImportacion, number>;
+  compras: PagosCompraImportacionApi[];
+  avisos: AvisoPagosImportacionApi[];
 };
 
 export type AplicadaImportacionApi = { clave: string; compra_id: string; numero: string; lineas: number };
@@ -973,6 +1045,8 @@ export type ReporteImportacionComprasApi = {
    * «N compras quedaron sin forma de pago» con su enlace «Completar»). Vacío en la vista previa. Opcional en el tipo por los fixtures.
    */
   sin_forma_de_pago?: SinFormaDePagoImportacionApi[];
+  /** 08p E2 (§3.7): qué hace la hoja `PAGOS`. La API lo manda siempre (vacío si el archivo no la trae); opcional por los fixtures. */
+  pagos?: PagosImportacionApi;
 };
 
 /** 08p: una compra que la importación dejó sin forma de pago. */
@@ -1087,10 +1161,21 @@ export type PagoApi = {
 /** Resultado del cuadre (§5.2), en este orden de prioridad. Solo informa: nunca bloquea. */
 export type CuadrePago = "cuadra" | "no_cuadra" | "sin_costo" | "sin_lineas" | "sin_igv" | "sin_forma_pago";
 
-/** Avisos de la E1 (§5.3), calculados al leer y nunca guardados. Los de fecha contra las llegadas llegan con la E2. */
-export type CodigoAvisoPago = "pago_en_pasado" | "pagos_no_cuadran" | "costo_incompleto" | "igv_no_disponible";
+/** Los avisos de FECHA (§5.3): «Revisar fechas de pago» en Registro y el filtro `forma_pago=con_avisos`. */
+export const CODIGOS_AVISO_FECHA_PAGO = [
+  "pago_en_pasado",
+  "pago_antes_de_compra",
+  "adelanto_despues_de_llegada",
+  "contado_lejos_de_llegada",
+  "credito_lejos_de_llegada",
+  "adelanto_despues_de_credito",
+] as const;
+export type CodigoAvisoFechaPago = (typeof CODIGOS_AVISO_FECHA_PAGO)[number];
 
-/** Un aviso con su texto ya armado. `pago_id` solo en los de una parte (`pago_en_pasado`). */
+/** Avisos de la forma de pago (§5.3), calculados al leer y nunca guardados. Los de fecha contra las llegadas son de la E2. */
+export type CodigoAvisoPago = CodigoAvisoFechaPago | "pagos_no_cuadran" | "costo_incompleto" | "igv_no_disponible";
+
+/** Un aviso con su texto ya armado. `pago_id` solo en los de una parte (los de fecha, menos `adelanto_despues_de_credito`, que es de la compra). */
 export type AvisoPagoApi = { codigo: CodigoAvisoPago; pago_id: string | null; texto: string };
 
 export type FormaPagoApi = {
@@ -1143,7 +1228,10 @@ export type PagoHojaApi = PagoApi & {
   };
   /** `aaaa-mm` de `fecha` (o de `pagado.el` si está pagada). */
   mes: Mes;
-  /** Los de la parte (`pago_en_pasado`) y los de su compra (`pagos_no_cuadran`, `costo_incompleto`, `igv_no_disponible`). */
+  /**
+   * Los de la parte (los de fecha) y los de su compra (`adelanto_despues_de_credito`, `pagos_no_cuadran`, `costo_incompleto`,
+   * `igv_no_disponible`). Una parte pagada no lleva ninguno.
+   */
   avisos: CodigoAvisoPago[];
 };
 
@@ -1161,12 +1249,19 @@ export type SinFormaPagoHojaApi = {
   mia: boolean;
 };
 
-/** `GET /api/compras/pagos` (E1): las partes SIN PAGAR de las compras no canceladas y las compras sin forma de pago. */
+/**
+ * `GET /api/compras/pagos`: las partes SIN PAGAR de las compras no canceladas y las compras sin forma de pago. Con `?pagados=1` (E2), además las
+ * partes PAGADAS desde `pagados_desde` (12 meses), también de compras canceladas (`compra.cancelada`), que no cuentan en los KPIs.
+ */
 export type HojaPagosApi = {
   /** Fecha de Lima con la que se calcularon `estado` y los avisos. */
   hoy: string;
   pagos: PagoHojaApi[];
   sin_forma_pago: SinFormaPagoHojaApi[];
+  /** E2: el tipo de cambio S/ por US$ vigente de M15 y su versión (para «Todo en soles»); `null` si no hay. La API lo manda siempre. */
+  tc_usd?: { valor: number; version: number } | null;
+  /** E2: solo con `?pagados=1`: desde qué fecha real de pago (`aaaa-mm-dd`, inclusive) vienen las partes pagadas. */
+  pagados_desde?: string;
 };
 
 /** Cuerpo de una parte (`parteSchema`): sin `id` se crea; con `id`, se actualiza la guardada. */

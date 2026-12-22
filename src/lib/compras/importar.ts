@@ -8,6 +8,7 @@ import { FECHA_INVALIDA, aIso, esDiaReal, leerFecha } from "@/lib/tiendas/fechas
 import type { FilaImportacionCompra, FilaMezclaImportacion } from "./esquemas";
 import { resumenCambios } from "./eventos";
 import { ETIQUETA_ETAPA, estaEnAprobacion, etapaDeCompra } from "./etapas";
+import type { LineaParaValor } from "./pagos";
 import { pendientesPorEntrega, esEntregaVencida } from "./pendientes";
 import { buscarParecidos } from "@/lib/proveedores/parecidos";
 import { compraExentaDeContacto, mensajeProveedorSinContacto } from "./contacto-proveedor";
@@ -153,6 +154,12 @@ export type CompraExistente = {
    * aunque su proveedor no tenga contacto. Ausente = no exenta (se aplica la regla).
    */
   created_at?: string;
+  /** 08p E2 (hoja `PAGOS`): las partes guardadas, la casilla y su revisión. Ausentes = sin forma de pago. */
+  pagos?: readonly { tipo: string; fecha: string; monto: number | string; pagado_el: string | null }[];
+  pagos_con_igv?: boolean;
+  pagos_revision?: number;
+  /** 08p E2: las líneas guardadas, en lo que mira el valor para pagar. */
+  lineas_valor?: readonly LineaParaValor[];
 };
 
 /** Una compra viva (no cancelada) que tiene una OC igual a alguna del archivo: para `oc_repetida` (mismo proveedor) y `oc_de_otro_proveedor`. */
@@ -185,6 +192,8 @@ export type EstadoImportacionCompras = {
    * ellas no se detecta `oc_repetida` contra la base ni el aviso `oc_de_otro_proveedor` (08b-1b §3.7).
    */
   ocs_vivas?: OcViva[];
+  /** 08p E2: el IGV vigente de M15, para el cuadre de la hoja `PAGOS`; `null` o ausente si no hay. */
+  igv_pct?: number | null;
 };
 
 export type OpcionesImportacion = {
@@ -384,7 +393,7 @@ const ORIGEN_EXCEL_MS = Date.UTC(1899, 11, 30);
 const MS_POR_DIA = 86_400_000;
 
 /** `aaaa-mm-dd` (o el número de serie de Excel, origen 1899-12-30); `null` si vacío; `"invalida"` si no es una fecha real. */
-function leerFechaCompra(texto: string): string | null | "invalida" {
+export function leerFechaCompra(texto: string): string | null | "invalida" {
   const t = texto.trim();
   if (t === "") return null;
   if (/^\d{5}(?:\.0+)?$/.test(t)) {

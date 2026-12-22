@@ -1,5 +1,5 @@
 import { formatearDecimal, formatearNumero } from "@/lib/formato";
-import type { LineaCompraApi, Moneda } from "./tipos-api";
+import { ETIQUETA_MODALIDAD_PAGO, ETIQUETA_TIPO_PAGO, type FormaPagoApi, type LineaCompraApi, type Moneda, type PagoApi } from "./tipos-api";
 
 /**
  * El correo a SA de formato fijo «SA-1» (ficha 08h §12.5, decisiones 366 y 371). PURO y determinista: sin red, sin entorno y sin reloj (la
@@ -121,6 +121,9 @@ export type CompraCorreo = {
   totales: { unidades: number; costo: number | null };
   llegadas: { desde: string; hasta: string; entregas: number } | null;
   lineas: readonly LineaCorreo[];
+  /** 08p E2 (M14): SA aprueba también el compromiso de pago. Sin partes, el correo dice «Sin forma de pago». */
+  pagos?: readonly Pick<PagoApi, "tipo" | "parte" | "partes_del_tipo" | "fecha" | "monto" | "nota">[];
+  forma_pago?: Pick<FormaPagoApi, "modalidad" | "con_igv" | "total_pagos"> | null;
 };
 
 export type OrigenCorreoSa = { tipo: "automatico" } | { tipo: "preparado"; por: string; at: string };
@@ -155,6 +158,30 @@ type LineaArmada = {
   llegadas: { mes: string; unidades: number }[];
 };
 
+/** La forma de pago del correo: una fila por parte y el resumen («Adelanto + crédito · con IGV»). */
+type PagosCorreo = { resumen: string; total: string; filas: { parte: string; fecha: string; monto: string; nota: string }[] };
+
+const SIN_FORMA_DE_PAGO = "Sin forma de pago";
+
+/** `2027-03-05` → `05/03/2027`, como las demás fechas del correo. */
+const fechaCorreo = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+function pagosDelCorreo(c: CompraCorreo): PagosCorreo | null {
+  const partes = c.pagos ?? [];
+  const f = c.forma_pago ?? null;
+  if (partes.length === 0 || !f) return null;
+  return {
+    resumen: [f.modalidad === null ? null : ETIQUETA_MODALIDAD_PAGO[f.modalidad], f.con_igv ? "con IGV" : "sin IGV"].filter((x) => x !== null).join(" · "),
+    total: dinero(c.moneda, f.total_pagos),
+    filas: partes.map((p) => ({
+      parte: p.partes_del_tipo > 1 ? `${ETIQUETA_TIPO_PAGO[p.tipo]} ${p.parte} de ${p.partes_del_tipo}` : ETIQUETA_TIPO_PAGO[p.tipo],
+      fecha: fechaCorreo(p.fecha),
+      monto: dinero(c.moneda, p.monto),
+      nota: unaLinea(p.nota ?? ""),
+    })),
+  };
+}
+
 type Contenido = {
   asunto: string;
   saludo: string;
@@ -164,6 +191,8 @@ type Contenido = {
   resumen: { ruta: string; unidades: number; costo: number | null }[];
   lineas: LineaArmada[];
   total: string;
+  /** `null` = «Sin forma de pago». */
+  pagos: PagosCorreo | null;
   enlace: string | null;
   referencia: string;
   avisos: AvisoCorreoSa[];
@@ -240,6 +269,7 @@ function contenido(d: DatosCorreoSa): Contenido {
     resumen: [...resumen].map(([ruta, r]) => ({ ruta, unidades: r.unidades, costo: r.costo })),
     lineas,
     total,
+    pagos: pagosDelCorreo(c),
     enlace: d.url_publica ? `${d.url_publica.replace(/\/+$/, "")}/compras/registro?compra=${encodeURIComponent(c.id)}` : null,
     referencia: `Ref. Vector2: ${unaLinea(c.numero)} · rev. ${c.revision} · formato ${FORMATO_SA} · ${origen}`,
     avisos: [...avisos],
@@ -271,6 +301,12 @@ function armarTexto(k: Contenido, numero: string, moneda: Moneda): string {
   }
   t.push("");
   t.push(`Total de la compra: ${k.total}`, "");
+  if (k.pagos === null) t.push(SIN_FORMA_DE_PAGO, "");
+  else {
+    t.push(`FORMA DE PAGO: ${k.pagos.resumen}`);
+    for (const p of k.pagos.filas) t.push(`- ${p.parte} · ${p.fecha} · ${p.monto}${p.nota === "" ? "" : ` · ${p.nota}`}`);
+    t.push(`Total de pagos: ${k.pagos.total}`, "");
+  }
   if (k.enlace !== null) t.push(`Ver en Vector2 (para el equipo; pide usuario): ${k.enlace}`, "");
   t.push(k.referencia);
   return t.join("\n");
@@ -317,6 +353,15 @@ function armarHtml(k: Contenido, numero: string, moneda: Moneda): string {
   }
   h.push(`<tr><td ${TD} colspan="6"><strong>Total de la compra: ${e(k.total)}</strong></td></tr>`);
   h.push("</table>");
+  h.push(`<h2 ${H2}>Forma de pago</h2>`);
+  if (k.pagos === null) h.push(`<p style="margin:0 0 12px 0">${e(SIN_FORMA_DE_PAGO)}</p>`);
+  else {
+    h.push(`<p style="margin:0 0 8px 0;font-size:13px">${e(k.pagos.resumen)}</p>`);
+    h.push(`<table role="presentation" ${TABLA}><tr><th ${TH}>Parte</th><th ${TH}>Fecha probable</th><th ${TH_NUM}>Monto</th><th ${TH}>Nota</th></tr>`);
+    for (const p of k.pagos.filas) h.push(`<tr><td ${TD}>${e(p.parte)}</td><td ${TD}>${e(p.fecha)}</td><td ${TD_NUM}>${e(p.monto)}</td><td ${TD}>${e(p.nota)}</td></tr>`);
+    h.push(`<tr><td ${TD} colspan="4"><strong>Total de pagos: ${e(k.pagos.total)}</strong></td></tr>`);
+    h.push("</table>");
+  }
   if (k.enlace !== null) h.push(`<p style="margin:20px 0 8px 0"><a href="${e(k.enlace)}" style="color:#1d4ed8">Ver en Vector2 (para el equipo; pide usuario)</a></p>`);
   h.push(`<p style="margin:${k.enlace !== null ? "0" : "20px 0 0 0"};font-size:12px;color:#6b7280">${e(k.referencia)}</p>`);
   h.push("</td></tr></table></body></html>");

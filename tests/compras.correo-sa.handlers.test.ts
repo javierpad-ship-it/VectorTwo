@@ -497,6 +497,8 @@ describe("R-34 · vista previa y respaldo mailto (solo gestores; los correos sol
     expect(v.mailto.startsWith(`mailto:${EXTERNO.email}?cc=${C1.email},${C2.email}&subject=`)).toBe(true);
     expect(v.asunto).not.toMatch(/[\r\n]/);
     expect(v.texto_para_copiar).toContain(v.asunto);
+    // 08p E2 (R-37): el detalle cargado de la base trae sus partes; el correo lleva la tabla de la forma de pago.
+    expect(v.texto_para_copiar).toContain("FORMA DE PAGO: Contado · sin IGV\n- Contado · 15/12/2026 · S/ 3,000.00\nTotal de pagos: S/ 3,000.00");
     expect(v.html).not.toMatch(/<script|<img|<link|<style|url\(/i);
   });
 

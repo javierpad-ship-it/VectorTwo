@@ -254,7 +254,7 @@ describe("la API nunca escribe las tablas de compras: solo .rpc( de las funcione
     expect(ficheros).toEqual(expect.arrayContaining(["src/lib/compras/consultas.ts", "src/lib/flujo/consultas.ts"]));
   });
 
-  it("las catorce funciones de escritura (cinco de 0.13.0 y 08b-1b, cinco de la captura 08g, cuatro de la forma de pago 08p) se llaman con .rpc( y SOLO desde src/lib/compras/consultas.ts", () => {
+  it("las dieciséis funciones de escritura (cinco de 0.13.0 y 08b-1b, cinco de la captura 08g, seis de la forma de pago 08p) se llaman con .rpc( y SOLO desde src/lib/compras/consultas.ts", () => {
     const funciones = [
       "importar_compra",
       "registrar_recepciones",
@@ -271,6 +271,9 @@ describe("la API nunca escribe las tablas de compras: solo .rpc( de las funcione
       "guardar_pagos_compra",
       "marcar_pago_compra",
       "desmarcar_pago_compra",
+      // 08p E2 (0067): la forma de pago en el importador.
+      "importar_compra_con_pagos",
+      "completar_pagos_compra",
     ];
     const llamadas = src.filter((f) => new RegExp(`\\.rpc\\(\\s*["'\`](${funciones.join("|")})["'\`]`).test(sinComentarios(f.texto))).map((f) => f.ruta);
     expect(llamadas).toEqual(["src/lib/compras/consultas.ts"]);

@@ -1,5 +1,5 @@
 import { formaPagoSchema, type FormaPagoCuerpo } from "@/lib/compras/esquemas";
-import { fechaPagoCorta, modalidadDeTipos, montoTexto, redondear2, simboloMoneda, valorParaPagar } from "@/lib/compras/pagos";
+import { fechaPagoCorta, leerMontoPago, modalidadDeTipos, montoTexto, propuestaConIgv, redondear2, simboloMoneda, valorParaPagar } from "@/lib/compras/pagos";
 import { ANIOS_MAX_PAGO, FECHA_MIN_PAGO, MAX_PARTES_PAGO, TIPOS_PAGO, TOLERANCIA_CUADRE_PAGOS, type EtapaCompra, type ModalidadPago, type Moneda, type TipoPago } from "@/lib/compras/tipos";
 import { ETIQUETA_MODALIDAD_PAGO, ETIQUETA_TIPO_PAGO, type FormaPagoApi, type PagoApi } from "@/lib/compras/tipos-api";
 import { formatearDecimal, plural } from "@/lib/formato";
@@ -74,8 +74,8 @@ export type BorradorPagos = {
   siguiente: number;
 };
 
-/** La propuesta de la casilla: marcada en PEN y desmarcada en USD (§4.1, R-26). */
-export const propuestaConIgv = (moneda: Moneda): boolean => moneda === "PEN";
+// 08p E2: viven en `src/lib/compras/pagos.ts` (también las usa el importador de la hoja PAGOS); la pantalla las sigue tomando de aquí.
+export { leerMontoPago, propuestaConIgv };
 
 export function filaVacia(tipo: TipoPago, clave: string): FilaPago {
   return { clave, tipo, fecha: "", monto: "", pct: "", modo: "monto", nota: "", pagada: null };
@@ -210,23 +210,6 @@ export function cambiarModo(b: BorradorPagos, clave: string, modo: ModoMonto, va
   }
   const monto = montoDeFila(f, valor);
   return cambiarFila(b, clave, { modo, monto: monto === null ? f.monto : String(monto) });
-}
-
-/**
- * Un monto escrito en el editor de pagos (QA 1 de la 08p): el punto es el decimal y la coma, el separador de miles, igual que como la pantalla
- * muestra los montos («9,440.00»). «9,440», «9,440.00», «9440» y «9440.5» valen lo que dicen; los espacios se ignoran. Una coma que no separa
- * grupos de tres cifras («9,44», «94,40», «9,4400», «1,2,3») es ambigua: se rechaza con un mensaje y NUNCA se reinterpreta como decimal.
- * `valor: null` = vacío. No usa `leerNumero` de la captura de líneas, donde la coma sí es decimal.
- */
-export function leerMontoPago(texto: string): { valor: number | null } | { error: string } {
-  const t = texto.replace(/\s/g, "");
-  if (t === "") return { valor: null };
-  if (t.includes(",")) {
-    if (!/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return { error: `«${t}» no es un monto claro: usa punto para los decimales y coma solo para los miles (p. ej. 9,440.00).` };
-    return { valor: Number(t.replace(/,/g, "")) };
-  }
-  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return { error: "Escribe el monto en números (p. ej. 9,440.00)." };
-  return { valor: Number(t) };
 }
 
 /** El monto de una fila: lo escrito, o el % sobre el valor para pagar a 2 decimales. `null` si no se puede saber (vacío o mal escrito). */

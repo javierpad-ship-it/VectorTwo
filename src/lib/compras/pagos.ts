@@ -1,9 +1,11 @@
-import { TIPOS_PAGO, TOLERANCIA_CUADRE_PAGOS, type EtapaCompra, type ModalidadPago, type Moneda, type TipoPago } from "./tipos";
+import { DIAS_CREDITO_LEJOS, TIPOS_PAGO, TOLERANCIA_CUADRE_PAGOS, type EtapaCompra, type Mes, type ModalidadPago, type Moneda, type TipoPago } from "./tipos";
 import {
+  CODIGOS_AVISO_FECHA_PAGO,
   ESTADO_HTTP_ERROR_PAGO,
   ETIQUETA_TIPO_PAGO,
   MENSAJE_ERROR_PAGO,
   type AvisoPagoApi,
+  type CodigoAvisoFechaPago,
   type CodigoAvisoPago,
   type CodigoErrorPago,
   type CuadrePago,
@@ -110,6 +112,28 @@ export function pagosApi(partes: readonly ParteGuardada[], hoy: string): PagoApi
   });
 }
 
+// ─── Lo que escribe la persona (el editor y la hoja PAGOS del importador) ───
+
+/** La propuesta de la casilla «Pagos con IGV» (§2.3): las compras en soles, con IGV; las de dólares, sin él. */
+export const propuestaConIgv = (moneda: Moneda): boolean => moneda === "PEN";
+
+/**
+ * Un monto escrito en el editor de pagos (QA 1 de la 08p) o en `MONTO` de la hoja `PAGOS`: el punto es el decimal y la coma, el separador de
+ * miles, igual que como la pantalla muestra los montos («9,440.00»). «9,440», «9,440.00», «9440» y «9440.5» valen lo que dicen; los espacios se
+ * ignoran. Una coma que no separa grupos de tres cifras («9,44», «94,40», «9,4400», «1,2,3», «1.234,56») es ambigua: se rechaza con un mensaje y
+ * NUNCA se reinterpreta como decimal. `valor: null` = vacío. No usa `leerNumero` de la captura de líneas, donde la coma sí es decimal.
+ */
+export function leerMontoPago(texto: string): { valor: number | null } | { error: string } {
+  const t = texto.replace(/\s/g, "");
+  if (t === "") return { valor: null };
+  if (t.includes(",")) {
+    if (!/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(t)) return { error: `«${t}» no es un monto claro: usa punto para los decimales y coma solo para los miles (p. ej. 9,440.00).` };
+    return { valor: Number(t.replace(/,/g, "")) };
+  }
+  if (!/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return { error: "Escribe el monto en números (p. ej. 9,440.00)." };
+  return { valor: Number(t) };
+}
+
 // ─── Valor para pagar y cuadre ───
 
 /** Redondeo a 2 decimales sin el error de coma flotante de `x.xx5`. */
@@ -155,7 +179,27 @@ export type EntradaFormaPago = {
   etapa: EtapaCompra;
   moneda: Moneda;
   hoy: string;
+  /** E2: `compras.fecha_compra`, para `pago_antes_de_compra`. Sin ella no hay ese aviso. */
+  fecha_compra?: string | null;
+  /** E2: primer y último mes de entrega vigente (`llegadasDeCompra`). `null` o ausente = sin avisos de llegada. */
+  llegadas?: LlegadasCompra | null;
 };
+
+/** Primer (`L1`) y último (`Ln`) mes de llegada, `aaaa-mm`. */
+export type LlegadasCompra = { desde: Mes; hasta: Mes };
+
+/** §5.3: los meses de las entregas ACTIVAS de las líneas ACTIVAS (quien llama ya filtró las líneas); `null` sin entregas. */
+export function llegadasDeCompra(entregas: Iterable<{ periodo: string; activo?: boolean }>): LlegadasCompra | null {
+  let desde: Mes | null = null;
+  let hasta: Mes | null = null;
+  for (const e of entregas) {
+    if (e.activo === false) continue;
+    const mes = e.periodo.slice(0, 7);
+    if (desde === null || mes < desde) desde = mes;
+    if (hasta === null || mes > hasta) hasta = mes;
+  }
+  return desde === null || hasta === null ? null : { desde, hasta };
+}
 
 /**
  * La forma de pago resumida de una compra (§3.1 y §5.2). Cuadre, en este orden: sin partes `sin_forma_pago`; sin líneas activas
@@ -202,7 +246,7 @@ export function calcularFormaPago(e: EntradaFormaPago): FormaPagoApi {
   return { ...forma, avisos: avisosFormaPago(forma, e) };
 }
 
-// ─── Avisos de la E1 (§5.3) ───
+// ─── Avisos (§5.3) ───
 
 const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 
@@ -225,13 +269,78 @@ export function textoPagoEnPasado(fecha: string, etapa: EtapaCompra): string {
     : `La compra aún no tiene OC emitida y su pago del ${fechaPagoCorta(fecha)} ya pasó: cambia la fecha o avanza la compra.`;
 }
 
-/** Los avisos de una forma de pago ya calculada: los de cada parte sin pagar vencida y el del cuadre. */
-export function avisosFormaPago(f: Omit<FormaPagoApi, "avisos">, e: Pick<EntradaFormaPago, "partes" | "etapa" | "moneda" | "hoy">): AvisoPagoApi[] {
+const MS_POR_DIA = 86_400_000;
+const isoDeMs = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** `aaaa-mm` → «mar-27». */
+const mesPagoCorto = (mes: Mes): string => fechaPagoCorta(`${mes}-01`).slice(3);
+
+/** Primer día del mes `aaaa-mm` movido `n` meses. */
+function primerDiaMovido(mes: Mes, n: number): string {
+  const [a, m] = mes.split("-").map(Number);
+  return isoDeMs(Date.UTC(a, m - 1 + n, 1));
+}
+
+/** El último día del mes `aaaa-mm` movido `n` meses, más `dias`. */
+function ultimoDiaMovido(mes: Mes, n: number, dias = 0): string {
+  const [a, m] = mes.split("-").map(Number);
+  return isoDeMs(Date.UTC(a, m + n, 0) + dias * MS_POR_DIA);
+}
+
+/**
+ * E2 (§5.3): los avisos de la fecha probable de UNA parte contra la fecha de la compra y los meses de llegada VIGENTES. Pura y sin `id`: la usa
+ * la lectura y también puede usarla el editor mientras la persona escribe. Un crédito ANTES de la llegada no avisa (en importación suele
+ * contarse desde el zarpe). Si se mueve un embarque, las fechas no cambian: cambia lo que sale aquí.
+ */
+export function avisosDeFechaPago(
+  parte: { tipo: string; fecha: string },
+  c: { fecha_compra?: string | null; llegadas?: LlegadasCompra | null },
+): { codigo: CodigoAvisoFechaPago; texto: string }[] {
+  const fecha = parte.fecha.slice(0, 10);
+  const avisos: { codigo: CodigoAvisoFechaPago; texto: string }[] = [];
+  if (c.fecha_compra && fecha < c.fecha_compra.slice(0, 10)) avisos.push({ codigo: "pago_antes_de_compra", texto: "Es anterior a la fecha de la compra." });
+  const l = c.llegadas;
+  if (!l) return avisos;
+  if (parte.tipo === "adelanto" && fecha > ultimoDiaMovido(l.desde, 0)) {
+    avisos.push({ codigo: "adelanto_despues_de_llegada", texto: `Un adelanto se paga antes de que llegue la mercadería (llega en ${mesPagoCorto(l.desde)}).` });
+  }
+  if (parte.tipo === "contado" && (fecha < primerDiaMovido(l.desde, -1) || fecha > ultimoDiaMovido(l.hasta, 1))) {
+    const cuando = l.desde === l.hasta ? `en ${mesPagoCorto(l.desde)}` : `entre ${mesPagoCorto(l.desde)} y ${mesPagoCorto(l.hasta)}`;
+    avisos.push({ codigo: "contado_lejos_de_llegada", texto: `El contado se paga al recibir: la mercadería llega ${cuando}.` });
+  }
+  if (parte.tipo === "credito" && fecha > ultimoDiaMovido(l.hasta, 0, DIAS_CREDITO_LEJOS)) {
+    avisos.push({ codigo: "credito_lejos_de_llegada", texto: `Queda a más de ${DIAS_CREDITO_LEJOS} días de la última llegada.` });
+  }
+  return avisos;
+}
+
+/** `adelanto_despues_de_credito`: algún adelanto posterior a algún contado o crédito, si al menos uno de los dos sigue sin pagar. */
+export const hayAdelantoDespuesDeOtroPago = (partes: readonly { tipo: string; fecha: string; pagado_el?: string | null }[]): boolean =>
+  partes.some(
+    (a) => a.tipo === "adelanto" && partes.some((o) => o.tipo !== "adelanto" && a.fecha.slice(0, 10) > o.fecha.slice(0, 10) && ((a.pagado_el ?? null) === null || (o.pagado_el ?? null) === null)),
+  );
+
+/** `true` si algún aviso es de fecha: «Revisar fechas de pago» en Registro y `forma_pago=con_avisos`. */
+export const conAvisosDeFecha = (f: Pick<FormaPagoApi, "avisos">): boolean => f.avisos.some((a) => (CODIGOS_AVISO_FECHA_PAGO as readonly string[]).includes(a.codigo));
+
+/**
+ * Los avisos de una forma de pago ya calculada: los de fecha de cada parte SIN PAGAR (una pagada ya no se puede cambiar) y los de la compra
+ * (adelanto después de otro pago y cuadre).
+ */
+export function avisosFormaPago(
+  f: Omit<FormaPagoApi, "avisos">,
+  e: Pick<EntradaFormaPago, "partes" | "etapa" | "moneda" | "hoy" | "fecha_compra" | "llegadas">,
+): AvisoPagoApi[] {
   const avisos: AvisoPagoApi[] = [];
   // Una compra desestimada ya no espera ningún pago: no se le pide marcar ni cambiar fechas.
   if (e.etapa !== "desestimada") {
     for (const p of ordenarPartes(e.partes)) {
+      if (p.pagado_el !== null) continue;
       if (estadoDePago(p, e.hoy) === "vencido") avisos.push({ codigo: "pago_en_pasado", pago_id: p.id, texto: textoPagoEnPasado(p.fecha, e.etapa) });
+      for (const a of avisosDeFechaPago(p, e)) avisos.push({ codigo: a.codigo, pago_id: p.id, texto: a.texto });
+    }
+    if (hayAdelantoDespuesDeOtroPago(e.partes)) {
+      avisos.push({ codigo: "adelanto_despues_de_credito", pago_id: null, texto: "Hay un adelanto después de un pago de contado o de crédito." });
     }
   }
   const s = simboloMoneda(e.moneda);

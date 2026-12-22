@@ -201,3 +201,42 @@ describe("R-24 · canceladas y permisos en la hoja", () => {
     expect(hoja.pagos.map((x) => x.fecha)).toEqual([...hoja.pagos.map((x) => x.fecha)].sort());
   });
 });
+
+describe("E2 · avisos de fecha y pagados de los últimos 12 meses (R-28 y R-35)", () => {
+  const pagada = (fecha: string, el: string) => parte("contado", fecha, 500, { pagado_el: el, pagado_por_nombre: "C1", pagado_registrado_at: `${el}T10:00:00Z` });
+  const emitida = { estado: "confirmada", etapa: "oc_emitida", confirmada_at: "2026-11-01T10:00:00Z" };
+  const c210 = compra({ numero: "C-000210", ...emitida }, { pagos: [pagada("2027-02-10", "2026-12-05"), pagada("2025-11-10", "2025-11-18"), pagada("2025-12-10", "2025-12-18"), parte("contado", "2027-01-20", 300)] });
+  const c211 = compra({ numero: "C-000211", estado: "cancelada", etapa: "oc_emitida" }, { pagos: [pagada("2026-11-10", "2026-11-12"), parte("credito", "2027-01-15", 777)] });
+  const c212 = compra({ numero: "C-000212", estado: "cancelada", etapa: "desestimada" });
+  const armar = (desde: string | null) => armarHojaPagos([c210, c211, c212], { hoy: HOY, igv_pct: 18, usuario: { rol: "planner" }, pagados_desde: desde });
+
+  it("con pagados: lo pagado desde esa fecha REAL (el mismo día cuenta), también de canceladas; lo de hace 13 meses no", () => {
+    const h = armar("2025-12-18");
+    expect(h.pagados_desde).toBe("2025-12-18");
+    expect(h.pagos.filter((p) => p.pagado).map((p) => [p.compra.numero, p.pagado?.el, p.mes, p.compra.cancelada, p.avisos])).toEqual([
+      ["C-000210", "2025-12-18", "2025-12", false, []],
+      ["C-000211", "2026-11-12", "2026-11", true, []],
+      ["C-000210", "2026-12-05", "2026-12", false, []],
+    ]);
+    // De una cancelada nunca sale lo que falta pagar, ni va a «sin forma de pago».
+    expect(h.pagos.filter((p) => !p.pagado).map((p) => p.monto)).toEqual([300]);
+    expect(h.sin_forma_pago).toEqual([]);
+  });
+
+  it("sin pagados, como en la E1; y los KPIs son los mismos con y sin ellos", () => {
+    const sin = armar(null);
+    expect(sin.pagos.map((p) => p.monto)).toEqual([300]);
+    expect("pagados_desde" in sin).toBe(false);
+    const kpis = (h: ReturnType<typeof armar>) => agregarHojaPagos(h, filtros()).bloques.map((b) => b.kpis);
+    expect(kpis(armar("2025-12-18"))).toEqual(kpis(sin));
+  });
+
+  it("cada parte lleva sus avisos de fecha y los de su compra", () => {
+    const c = compra({ numero: "C-000213", fecha_compra: "2026-12-10" }, { pagos: [parte("adelanto", "2027-04-15", 6000), parte("credito", "2027-04-10", 6000)], llegadas: { desde: "2027-03", hasta: "2027-03" } });
+    const h = armarHojaPagos([c], { hoy: HOY, igv_pct: 18, usuario: { rol: "planner" } });
+    expect(h.pagos.map((p) => [p.tipo, p.avisos])).toEqual([
+      ["credito", ["adelanto_despues_de_credito"]],
+      ["adelanto", ["adelanto_despues_de_llegada", "adelanto_despues_de_credito"]],
+    ]);
+  });
+});

@@ -1,6 +1,6 @@
 import type { Rol } from "@/lib/auth/roles";
 import { etapaDeCompra } from "./etapas";
-import { avisosDeCompra, calcularFormaPago, esTipoPago, ORDEN_TIPO_PAGO, pagosApi, type LineaParaValor, type ParteGuardada } from "./pagos";
+import { avisosDeCompra, calcularFormaPago, esTipoPago, ORDEN_TIPO_PAGO, pagosApi, type LineaParaValor, type LlegadasCompra, type ParteGuardada } from "./pagos";
 import { puedeDesmarcarPagado, puedeMarcarPagado } from "./permisos";
 import { ESTADOS_COMPRA, ESTADOS_QUE_CUENTAN, TIPOS_PAGO, VENTANA_HOJA_PAGOS_DEFECTO, type EstadoCompra, type Mes, type Moneda, type TipoPago, type VentanaHojaPagos } from "./tipos";
 import type { CodigoAvisoPago, HojaPagosApi, PagoHojaApi, SinFormaPagoHojaApi } from "./tipos-api";
@@ -30,7 +30,11 @@ export type CompraParaHoja = {
     moneda: string;
     pagos_con_igv: boolean;
     usuario_nombre: string | null;
+    /** E2: para los avisos de fecha (§5.3). */
+    fecha_compra?: string | null;
   };
+  /** E2: primer y último mes de llegada vigente; sin ellas no hay avisos de llegada. */
+  llegadas?: LlegadasCompra | null;
   proveedor: { id: string; nombre: string; es_intercompany: boolean };
   lineas: readonly LineaParaValor[];
   pagos: readonly ParteGuardada[];
@@ -49,21 +53,25 @@ export const compararMonedas = (a: string, b: string): number => (PRIORIDAD_MONE
 const estadoDe = (e: string): EstadoCompra => (ESTADOS_COMPRA as readonly string[]).includes(e) ? (e as EstadoCompra) : "confirmada";
 
 /**
- * `HojaPagosApi` (E1): solo las partes sin pagar de las compras no canceladas (las canceladas se descartan aunque lleguen). `firme` = estado
+ * `HojaPagosApi`: las partes sin pagar de las compras no canceladas y, con `pagados_desde` (E2), las PAGADAS desde esa fecha real, también de
+ * las canceladas (de una cancelada nunca salen partes sin pagar ni va a `sin_forma_pago`). `firme` = estado
  * `confirmada` o `recibida` (`ESTADOS_QUE_CUENTAN`); el resto es «sin OC emitida» (08o). Una compra sin partes va a `sin_forma_pago`, con su
  * valor para pagar calculado con la casilla que tenga (falsa si nunca tuvo partes: en las locales es el costo SIN IGV).
  */
-export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: string; igv_pct: number | null; usuario: { rol: Rol } }): HojaPagosApi {
+export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: string; igv_pct: number | null; usuario: { rol: Rol }; pagados_desde?: string | null }): HojaPagosApi {
+  const pagadosDesde = ctx.pagados_desde ?? null;
   const pagos: PagoHojaApi[] = [];
   const sinForma: SinFormaPagoHojaApi[] = [];
   for (const c of compras) {
     const estado = estadoDe(c.compra.estado);
-    if (estado === "cancelada") continue;
+    const cancelada = estado === "cancelada";
+    if (cancelada && pagadosDesde === null) continue;
     const etapa = etapaDeCompra({ estado, etapa: c.compra.etapa, confirmada_at: c.compra.confirmada_at, origen: c.compra.origen });
     const moneda: Moneda = c.compra.moneda === "USD" ? "USD" : "PEN";
     const firme = ESTADOS_QUE_CUENTAN.includes(estado);
-    const forma = calcularFormaPago({ partes: c.pagos, con_igv: c.compra.pagos_con_igv, igv_pct: ctx.igv_pct, lineas: c.lineas, etapa, moneda, hoy: ctx.hoy });
+    const forma = calcularFormaPago({ partes: c.pagos, con_igv: c.compra.pagos_con_igv, igv_pct: ctx.igv_pct, lineas: c.lineas, etapa, moneda, hoy: ctx.hoy, fecha_compra: c.compra.fecha_compra, llegadas: c.llegadas });
     if (c.pagos.length === 0) {
+      if (cancelada) continue;
       sinForma.push({
         compra_id: c.compra.id,
         numero: c.compra.numero,
@@ -78,14 +86,15 @@ export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: s
       continue;
     }
     const deCompra = avisosDeCompra(forma);
-    const enPasado = new Set(forma.avisos.filter((a) => a.codigo === "pago_en_pasado").map((a) => a.pago_id));
+    const deParte = new Map<string, CodigoAvisoPago[]>();
+    for (const a of forma.avisos) if (a.pago_id !== null) deParte.set(a.pago_id, [...(deParte.get(a.pago_id) ?? []), a.codigo]);
     const compra: PagoHojaApi["compra"] = {
       id: c.compra.id,
       numero: c.compra.numero,
       numero_oc: c.compra.numero_oc,
       etapa,
       firme,
-      cancelada: false,
+      cancelada,
       moneda,
       proveedor: c.proveedor,
       registrada_por: c.compra.usuario_nombre,
@@ -96,8 +105,12 @@ export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: s
       puede_desmarcar: puedeDesmarcarPagado(ctx.usuario.rol),
     };
     for (const p of pagosApi(c.pagos, ctx.hoy)) {
-      if (p.pagado !== null) continue;
-      const avisos: CodigoAvisoPago[] = [...(enPasado.has(p.id) ? (["pago_en_pasado"] as const) : []), ...deCompra];
+      if (p.pagado !== null) {
+        if (pagadosDesde !== null && p.pagado.el >= pagadosDesde) pagos.push({ ...p, compra, mes: p.pagado.el.slice(0, 7), avisos: [] });
+        continue;
+      }
+      if (cancelada) continue;
+      const avisos: CodigoAvisoPago[] = [...(deParte.get(p.id) ?? []), ...deCompra];
       pagos.push({ ...p, compra, mes: p.fecha.slice(0, 7), avisos });
     }
   }
@@ -110,7 +123,7 @@ export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: s
       a.parte - b.parte,
   );
   sinForma.sort((a, b) => comparar(a.proveedor, b.proveedor) || comparar(a.numero, b.numero));
-  return { hoy: ctx.hoy, pagos, sin_forma_pago: sinForma };
+  return { hoy: ctx.hoy, pagos, sin_forma_pago: sinForma, ...(pagadosDesde === null ? {} : { pagados_desde: pagadosDesde }) };
 }
 
 // ─── Agregación de la pantalla ───

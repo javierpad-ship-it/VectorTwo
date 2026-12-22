@@ -206,6 +206,11 @@ export const ETIQUETA_AVISO_PAGO: Record<CodigoAvisoPago, string> = {
   pagos_no_cuadran: "Pagos no cuadran",
   costo_incompleto: "Costo incompleto",
   igv_no_disponible: "Sin IGV vigente",
+  pago_antes_de_compra: "Antes de la compra",
+  adelanto_despues_de_llegada: "Adelanto después de la llegada",
+  contado_lejos_de_llegada: "Contado lejos de la llegada",
+  credito_lejos_de_llegada: "Crédito lejos de la llegada",
+  adelanto_despues_de_credito: "Adelanto después de otro pago",
 };
 
 export const textoAvisosParte = (avisos: readonly CodigoAvisoPago[]): string => avisos.map((a) => ETIQUETA_AVISO_PAGO[a]).join(" · ");

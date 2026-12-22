@@ -860,3 +860,21 @@ El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en e
 - **Qué es «iguales» y qué es «distintas»** (§3.7 no lo precisaba). Son iguales si coinciden la casilla del IGV y las partes `(tipo, fecha, monto)`, con sus repeticiones y sin importar el orden. `PAGADO_EL` cuenta solo donde el archivo lo trae: reimportar el mismo archivo después de que alguien marcó un pago en pantalla no da aviso, pero un archivo que dice «pagado» sobre una parte sin pagar, o con otra fecha, sale `distintos`. **La nota no cuenta.**
 - **La respuesta de `importar_compra_con_pagos` suma también `pagos_revision`.** Con `pagos` exige perfil activo (`sin_permiso`) y `pagos_con_igv` booleano (`datos_invalidos`) antes de escribir. Un `ok: false` de `importar_compra` vuelve tal cual, sin la clave `pagos`.
 - **Para el backend:** la base no hace a medias lo que pide I5 («la compra se importa sin pagos»): con `CP002` o `CP003` deshace la compra entera. Las filas malas de `PAGOS` y el `PAGADO_EL` no admitido se filtran antes en TS. Una compra existente con OC se completa siempre con `completar_pagos_compra`, aunque el archivo traiga líneas nuevas para ella (`compra_con_oc`). Si `CON_IGV` viene vacío y la compra ya tiene partes, conviene enviar la casilla guardada: proponerla por la moneda podría dar un `distintos` falso.
+
+### 15.2 Backend (2026-12-22)
+
+- **Un archivo puede traer solo la hoja `PAGOS`.** `filas` ya no exige una fila si `pagos` trae alguna; sin ninguna de las dos sigue el `400` «No hay filas que importar.». Es el caso principal: completar compras que ya existen.
+- **Los avisos de `PAGOS` van en `reporte.pagos`, no en `omitidas`** (§4.4 los ponía en la tabla de omitidas). `omitidas` se indexa por el número de fila de `COMPRAS` (así funcionan las correcciones en pantalla de la 08n), y la fila 3 de `PAGOS` se confundiría con la 3 de `COMPRAS`. La pantalla puede mostrarlos juntos con la marca «Hoja PAGOS».
+- **`reporte.pagos` trae un resultado por compra:** `pagos_definidos` (compra nueva), `pagos_completados`, `pagos_sin_cambios`, `pagos_distintos` o `pagos_omitidos`. `compras_a_crear[].forma_pago` es la forma de pago con la que **queda** la compra: si ya tenía una, la guardada, con el cuadre recalculado con las líneas nuevas.
+- **Tres avisos más de los previstos:**
+  - `compra_ambigua`: `(PROVEEDOR, REFERENCIA)` coincide con más de una compra viva. No se elige ninguna. Las líneas de `COMPRAS` no cambian: siguen yendo a la primera, como hasta ahora.
+  - `pagos_sin_permiso`: un comprador sobre una compra que no es su borrador.
+  - `pago_no_aplicado`: solo al aplicar (la compra no se aplicó, alguien la cambió o falló la base).
+- **`MONTO` se lee como en el editor, no como `COSTO_UNITARIO`:** punto decimal y coma solo de miles. «1,5» y «1.234,56» se rechazan con `pago_invalido`; «1.234» también, por llevar tres decimales. Los límites de fecha, monto y nota son los de `parteSchema`.
+- **`FECHA` y `PAGADO_EL` se leen como `FECHA_COMPRA`:** día/mes/año, `aaaa-mm-dd` o la serie de Excel.
+- **`CON_IGV` vale en cualquiera de las filas de la compra**, no solo en la primera; dos valores distintos dan `pago_invalido`. Vacío: la casilla guardada si la compra ya tiene partes; si no, la propuesta por la moneda (`con_igv_propuesto`).
+- **Última barrera:** si la base rechaza los pagos de una compra del plan (`CP002`, `CP003`), se reintenta la compra sin ellos y se avisa con `pago_no_aplicado`. No debería ocurrir: esos casos se filtran antes.
+- **Los avisos de fecha no salen en las partes pagadas** (§5.3 no lo decía): su fecha probable ya no se puede cambiar. `adelanto_despues_de_credito` es de la compra (`pago_id: null`) y pide que al menos una de las dos partes siga sin pagar.
+- **«Con avisos» (`forma_pago=con_avisos`) son los avisos de fecha**, incluido `pago_en_pasado`; el cuadre tiene su propio filtro. Los tres filtros dejan fuera las canceladas.
+- **`tc_usd` viene siempre en `GET /api/compras/pagos`**, no solo con `?pagados=1`. Con `pagados=1` viene también `pagados_desde` (hoy menos 12 meses, por la fecha real del pago).
+- **El correo a SA** lleva la modalidad, si es con o sin IGV, una fila por parte y el total. No dice si cuadra. La marca de formato sigue en `SA-1`.
