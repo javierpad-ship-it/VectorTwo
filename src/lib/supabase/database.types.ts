@@ -15,6 +15,13 @@
  * aqui y `never` alli; (e) el generador agrega `__InternalSupabase` y no pone `;`. Un test de deriva debe comparar tablas, columnas,
  * relaciones y funciones por estructura, no el texto.
  *
+ * Actualizados el 2026-12-22 con la 0067 (M8 08p E2, importar la forma de pago; marcador `08P2`), APLICADA en `Vector2` (vector-two) el
+ * 2026-12-22 con `execute_sql` (poscondiciones pasaron; md5 de `pg_get_functiondef` igual al local; registro en `migraciones_aplicadas`;
+ * ninguna compra ni parte tocada). Bloques del generador de `Vector2` pasados al estilo del archivo: tres funciones que devuelven Json,
+ * `importar_compra_con_pagos`, `completar_pagos_compra` y la interna `compra_escribir_pagos_si_faltan` (execute solo para service_role).
+ * Ninguna tabla ni columna cambia. Diferencia deliberada (b): `p_motivo` es `string | null` aqui en las dos ultimas y `string` en el
+ * generador. La 0066 no cambio ningun tipo.
+ *
  * Actualizados el 2026-12-20 con la 0065 (M8 08p E1, forma de pago; marcador `08P1`), APLICADA en `Vector2` (vector-two) el
  * 2026-12-20 con `execute_sql` (poscondiciones pasaron; md5 de `pg_get_functiondef` de las seis funciones igual al local; registro en
  * `migraciones_aplicadas`; las 76 compras con `pagos_revision = 0`, `pagos_con_igv = false` y sin partes). Bloques del generador de
@@ -7248,6 +7255,36 @@ export type Database = {
           p_motivo: string | null;
           p_pagos: Json;
           p_pagos_revision: number;
+          p_resumen?: string;
+        };
+        Returns: Json;
+      };
+      importar_compra_con_pagos: {
+        Args: {
+          p_actor: Json;
+          p_compra: Json;
+        };
+        Returns: Json;
+      };
+      completar_pagos_compra: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_con_igv: boolean;
+          p_motivo: string | null;
+          p_pagos: Json;
+          p_pagos_revision: number;
+          p_resumen?: string;
+        };
+        Returns: Json;
+      };
+      compra_escribir_pagos_si_faltan: {
+        Args: {
+          p_actor: Json;
+          p_compra: string;
+          p_con_igv: boolean;
+          p_motivo: string | null;
+          p_pagos: Json;
           p_resumen?: string;
         };
         Returns: Json;

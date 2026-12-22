@@ -370,7 +370,7 @@ type PagoHojaApi = PagoApi & {
   - con alguna fila inválida o una modalidad fuera de las cinco → **la compra se importa sin pagos** y cada fila mala da su aviso (`pago_invalido` con la fila y el motivo, o `modalidad_no_admitida`) (I5). No se escribe una forma de pago a medias;
   - si no cuadra → se importa con el aviso `pagos_no_cuadran`. **Nunca se omite por el cuadre**, tampoco en la carga inicial.
 - **Compra que ya existe:**
-  - sin partes guardadas → se completan (`pagos_completados`) con el motivo «Importado de <archivo>» si tiene OC. Si no hay líneas nuevas, se escribe con `guardar_pagos_compra` sin llamar a `importar_compra`. El comprador solo completa sus borradores (la regla de siempre);
+  - sin partes guardadas → se completan (`pagos_completados`) con el motivo «Importado de <archivo>» si tiene OC. Si no hay líneas nuevas, se escribe con `completar_pagos_compra` sin llamar a `importar_compra` (antes decía `guardar_pagos_compra`; ver §15.1). El comprador solo completa sus borradores (la regla de siempre);
   - iguales a las guardadas → nada;
   - distintas → aviso `pagos_distintos` («edítalos en el detalle»), sin escribir. Mismo criterio que una línea `cambiada`.
 - **`PAGADO_EL`** (I1): solo vale si quien importa es admin, planner o gerente y la compra está en `oc_emitida`; sirve para cargar de una vez las partes ya pagadas de las compras con OC de hoy. Si lo trae un comprador, o una compra sin OC emitida, la fila da el aviso `pagado_no_admitido` y la compra se importa sin pagos (I5).
@@ -847,3 +847,16 @@ Lo que se construyó en la E1 difiere de las secciones anteriores en lo que sigu
 ### 14.4 Hito
 
 El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en el celular, con registros «PRUEBA-08P-n» y su limpieza. El criterio 7 sin forma de pago (emitir la OC de una compra en Aprobación SA que no la tiene) no se puede armar con datos de prueba, porque proponer ya la exige; lo cubren las pruebas automáticas (R-11). El criterio 8 (la validación del embarque sigue vigente tras editar los pagos) lo cubre R-14.
+
+## 15. Cambios respecto a la especificación (E2)
+
+### 15.1 Base de datos (`0067`, 2026-12-22)
+
+- **Una función más de las previstas: `completar_pagos_compra`.** §3.7 mandaba el caso «compra que ya existe, sin partes y sin líneas nuevas» por `guardar_pagos_compra`. Esa función llama a `compra_escribir_pagos` con `p_admite_pagado = false`, así que habría rechazado `PAGADO_EL` con `CP002`; y por `importar_compra` tampoco se puede, porque una compra con OC emitida responde `compra_con_oc`. Quedaba sin camino el uso principal de `PAGADO_EL`: cargar de una vez lo ya pagado de las compras con OC emitida que hoy no tienen forma de pago. **No se amplió `guardar_pagos_compra`**, que es la del editor de pantalla y debe seguir rechazando `pagado_el` (R-9).
+  - Firma: `completar_pagos_compra(p_compra uuid, p_pagos_revision integer, p_con_igv boolean, p_pagos jsonb, p_motivo text, p_actor jsonb, p_resumen text default null) returns jsonb`.
+  - Mismos permisos, candado y orden que `guardar_pagos_compra`: `sin_permiso`, `datos_invalidos`, `no_encontrada`, `compra_cancelada`, `solo_borrador_propio`, `pagos_cambio`, `motivo_requerido`. No hay `en_aprobacion`: con partes nunca escribe, y de cero a N siempre se permitió (§2.5). El motivo solo se exige si se va a escribir.
+  - Responde `{ ok, compra_id, pagos: "completados" | "sin_cambios" | "distintos", pagos_revision }`.
+- **La regla común vive en una función interna, `compra_escribir_pagos_si_faltan`**, que usan `importar_compra_con_pagos` y `completar_pagos_compra`: escribe solo si la compra no tiene partes, decide quién puede traer `pagado_el` y deja el evento `definir_pagos`. Quien marca es siempre el actor, leído de `perfiles`; los `pagado_por_*` del cuerpo se ignoran.
+- **Qué es «iguales» y qué es «distintas»** (§3.7 no lo precisaba). Son iguales si coinciden la casilla del IGV y las partes `(tipo, fecha, monto)`, con sus repeticiones y sin importar el orden. `PAGADO_EL` cuenta solo donde el archivo lo trae: reimportar el mismo archivo después de que alguien marcó un pago en pantalla no da aviso, pero un archivo que dice «pagado» sobre una parte sin pagar, o con otra fecha, sale `distintos`. **La nota no cuenta.**
+- **La respuesta de `importar_compra_con_pagos` suma también `pagos_revision`.** Con `pagos` exige perfil activo (`sin_permiso`) y `pagos_con_igv` booleano (`datos_invalidos`) antes de escribir. Un `ok: false` de `importar_compra` vuelve tal cual, sin la clave `pagos`.
+- **Para el backend:** la base no hace a medias lo que pide I5 («la compra se importa sin pagos»): con `CP002` o `CP003` deshace la compra entera. Las filas malas de `PAGOS` y el `PAGADO_EL` no admitido se filtran antes en TS. Una compra existente con OC se completa siempre con `completar_pagos_compra`, aunque el archivo traiga líneas nuevas para ella (`compra_con_oc`). Si `CON_IGV` viene vacío y la compra ya tiene partes, conviene enviar la casilla guardada: proponerla por la moneda podría dar un `distintos` falso.
