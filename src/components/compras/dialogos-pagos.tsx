@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { useConfirmar } from "@/components/ui/use-confirmar";
-import { montoTexto, simboloMoneda } from "@/lib/compras/pagos";
+import { llegadasDeCompra, montoTexto, simboloMoneda } from "@/lib/compras/pagos";
 import { FECHA_MIN_PAGO, MAX_MOTIVO_EVENTO, type Moneda } from "@/lib/compras/tipos";
 import type { CompraApi, PagoApi, RespuestaDesmarcarPagoApi, RespuestaGuardarPagosApi, RespuestaMarcarPagoApi } from "@/lib/compras/tipos-api";
 import { desmarcarPago, guardarPagos, marcarPago, useAccion, useFichaProveedorPagos } from "@/lib/compras/use-compras";
@@ -53,6 +53,9 @@ export function DialogoFormaPago({
   const v = validarPagos(borrador, valorDelBorrador(borrador, valor), hoy);
   const errorMotivo = pideMotivo && motivo.trim() === "" ? "Escribe el motivo del cambio: la compra ya tiene la OC emitida." : null;
 
+  // §5.3: las llegadas VIGENTES de la compra (las mismas entregas que mira la API).
+  const fechas = { fecha_compra: compra.fecha_compra, llegadas: llegadasDeCompra(compra.lineas.flatMap((l) => l.entregas)) };
+
   async function guardar() {
     setIntento(true);
     if (accion.ocupado || !v.cuerpo || errorMotivo) return;
@@ -95,6 +98,7 @@ export function DialogoFormaPago({
           moneda={compra.moneda}
           valor={valor}
           hoy={hoy}
+          fechas={fechas}
           pais={ficha.pais}
           condiciones={ficha.condiciones}
           errores={intento ? v.errores : null}

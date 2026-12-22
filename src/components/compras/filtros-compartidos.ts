@@ -1,5 +1,6 @@
 import type { Rol } from "@/lib/auth/roles";
 import { puedeSerResponsableGm } from "@/lib/auth/roles";
+import type { FiltroFormaPago } from "@/lib/compras/tipos";
 import { hrefDe, type NavLink } from "@/lib/nav";
 
 /**
@@ -559,7 +560,7 @@ export type BarraRegistro = Pick<FiltrosCompartidos, "genero" | "mundo" | "linea
   etapas: readonly string[];
   grupo: string | null;
   sinAprobacion: boolean;
-  sinFormaPago: boolean;
+  formaPago: FiltroFormaPago | null;
   proveedor: string | null;
   origen: string | null;
   desde: string | null;
@@ -591,7 +592,7 @@ export function hayFiltrosAparteDelAlcance(pantalla: PantallaCompras, p: BarraHu
     r.etapas.length > 0 ||
     r.grupo !== null ||
     r.sinAprobacion ||
-    r.sinFormaPago ||
+    r.formaPago !== null ||
     r.proveedor !== null ||
     r.origen !== null ||
     r.desde !== null ||
@@ -621,7 +622,7 @@ export function quitarFiltros<T extends BarraHuecos | BarraFlujo | BarraRegistro
     etapas: [],
     grupo: null,
     sinAprobacion: false,
-    sinFormaPago: false,
+    formaPago: null,
     proveedor: null,
     origen: null,
     desde: null,

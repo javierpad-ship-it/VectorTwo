@@ -20,9 +20,12 @@ import {
   textoFiltrosHojaPagos,
   textoKpi,
   vistaHojaPagos,
+  montoOriginal,
+  parteOriginal,
+  textoTc,
   type PartesMarcadas,
 } from "@/lib/compras/pagos-vista";
-import { COLUMNAS_EXCEL_PAGOS, hojaPagosExcel, nombreArchivoPagos } from "@/lib/compras/pagos-excel";
+import { COLUMNA_EXCEL_EN_SOLES, COLUMNAS_EXCEL_PAGOS, COLUMNAS_EXCEL_SIN_FORMA, hojaPagosExcel, libroPagosExcel, nombreArchivoPagos } from "@/lib/compras/pagos-excel";
 import { NAV_SECTIONS, puedeVerRuta } from "@/lib/nav";
 import type { HojaPagosApi, PagoApi } from "@/lib/compras/tipos-api";
 import { CuadroPorMes, DetallePorProveedor, filasDetalle } from "@/app/(app)/compras/pagos/cuadro-pagos";
@@ -91,7 +94,7 @@ describe("filtros en la URL", () => {
   it("se leen y se escriben (solo lo que no es el valor por defecto)", () => {
     expect(filtros("")).toEqual(PARAMETROS_HOJA_PAGOS_VACIOS);
     const p = filtros("q=norte&moneda=USD&tipo=credito,adelanto&sin_oc=0&intercompany=0&ventana=6&mio=1");
-    expect(p).toEqual({ q: "norte", moneda: "USD", tipos: ["adelanto", "credito"], incluirSinOc: false, mio: true, incluirIntercompany: false, ventana: 6 });
+    expect(p).toEqual({ q: "norte", moneda: "USD", tipos: ["adelanto", "credito"], incluirSinOc: false, mio: true, incluirIntercompany: false, ventana: 6, enSoles: false, pagados: false });
     expect(consultaHojaPagos(p)).toBe("mio=1&q=norte&moneda=USD&tipo=adelanto%2Ccredito&sin_oc=0&intercompany=0&ventana=6");
     expect(consultaHojaPagos(PARAMETROS_HOJA_PAGOS_VACIOS)).toBe("");
     expect(filtros("moneda=EUR&ventana=7&tipo=otro")).toEqual(PARAMETROS_HOJA_PAGOS_VACIOS);
@@ -303,5 +306,179 @@ describe("menú y acceso", () => {
     expect(page).toContain("<Suspense");
     expect(fuente("src/app/(app)/compras/pagos/loading.tsx")).toContain("@/components/layout/carga-pantalla");
     expect(fuente("src/app/(app)/compras/pagos/pagos-panel.tsx")).toContain('"use client"');
+  });
+});
+
+// ─── 08p E2: R-34 a R-36 ───
+
+const TC = { valor: 3.5, version: 4 };
+const NORTE_E2 = prov(11, "Proveedor Norte");
+const SUR_E2 = prov(12, "Taller Sur");
+// 12,000 en dólares y 9,440 en soles, sin pagar.
+const usd = compra({ numero: "C-000301", numero_oc: "5001", moneda: "USD", ...firme }, { proveedor: NORTE_E2, pagos: [parte("credito", "2027-01-20", 12000)] });
+const pen = compra({ numero: "C-000302", numero_oc: "5002", ...firme }, { proveedor: SUR_E2, pagos: [parte("contado", "2027-01-15", 9440)] });
+const pagada = (el: string) => ({ pagado_el: el, pagado_por_nombre: "Planner Uno", pagado_registrado_at: `${el}T15:00:00Z` });
+// Pagada el 5-dic (700) y por pagar 300; cancelada con una pagada; pagada entera; pagada hace 13 meses.
+const mixta = compra({ numero: "C-000303", numero_oc: "5003", ...firme }, { proveedor: NORTE_E2, pagos: [parte("adelanto", "2026-12-01", 700, pagada("2026-12-05")), parte("contado", "2027-01-10", 300)] });
+const cancelada = compra({ numero: "C-000304", numero_oc: "5004", estado: "cancelada", etapa: "desestimada", confirmada_at: "2026-10-01T10:00:00Z" }, { proveedor: SUR_E2, pagos: [parte("adelanto", "2026-11-01", 250, pagada("2026-11-03")), parte("credito", "2027-03-01", 999)] });
+const entera = compra({ numero: "C-000305", numero_oc: "5005", ...firme }, { proveedor: prov(13, "Feria Sur"), pagos: [parte("contado", "2026-10-10", 400, pagada("2026-10-12"))] });
+const vieja = compra({ numero: "C-000306", ...firme }, { proveedor: NORTE_E2, pagos: [parte("contado", "2025-11-10", 5000, pagada("2025-11-18"))] });
+const armar = (cs: CompraParaHoja[], pagados = false): HojaPagosApi => ({ ...armarHojaPagos(cs, { hoy: HOY, igv_pct: 18, usuario: { rol: "planner" }, pagados_desde: pagados ? "2025-12-18" : null }), tc_usd: TC });
+const defecto = filtrosDeParametros(filtros(""), false);
+
+describe("R-34 · Todo en soles (referencial)", () => {
+  const hoja = armar([usd, pen]);
+
+  it("con TC 3.5 da un solo bloque de 12,000 × 3.5 + 9,440; sin pedirlo, las monedas siguen separadas", () => {
+    const v = vistaHojaPagos(hoja, SIN, defecto, { enSoles: TC });
+    expect(v.bloques.map((b) => [b.moneda, b.kpis.total_comprometido.total])).toEqual([["PEN", 12000 * 3.5 + 9440]]);
+    expect(vistaHojaPagos(hoja, SIN, defecto).bloques.map((b) => [b.moneda, b.total.total.total])).toEqual([["PEN", 9440], ["USD", 12000]]);
+    // La hoja leída no cambia.
+    expect(hoja.pagos.map((p) => p.monto).sort()).toEqual([12000, 9440]);
+  });
+
+  it("dice el TC, su versión y que es referencial, y cada parte convertida muestra lo que se gira en dólares", () => {
+    expect(textoTc(TC)).toBe("al TC teórico S/ 3.50 por US$ (versión 4), referencial");
+    const v = vistaHojaPagos(hoja, SIN, defecto, { enSoles: TC });
+    const pr = v.detalle.get("PEN")!.find((x) => x.proveedor.nombre === "Proveedor Norte")!;
+    expect(montoOriginal(pr.compras[0].partes[0])).toEqual({ moneda: "USD", monto: 12000 });
+    const h = html(createElement(DetalleProveedorModal, { proveedor: pr, moneda: "PEN", hoy: HOY, acciones: { onMarcar: () => {}, onDesmarcar: () => {} }, onCerrar: () => {} }));
+    expect(h).toContain("S/ 42,000.00");
+    expect(h).toContain("US$ 12,000.00");
+  });
+
+  it("marcar pagado usa la parte original, nunca la convertida", () => {
+    const id = hoja.pagos.find((p) => p.compra.moneda === "USD")!.id;
+    expect(parteOriginal(hoja, SIN, id)).toMatchObject({ monto: 12000, compra: { moneda: "USD" } });
+    const panel = fuente("src/app/(app)/compras/pagos/pagos-panel.tsx");
+    expect(panel).toContain('{ tipo: "marcar", parte: original(parte)');
+    expect(panel).toContain('{ tipo: "desmarcar", parte: original(parte)');
+    // Marcada en la visita, deja de sumar también en soles.
+    const marcada = new Map([[id, { ...hoja.pagos.find((p) => p.id === id)!, pagado: { el: HOY, por_nombre: "Planner Uno", registrado_at: `${HOY}T12:00:00Z` } } as PagoApi]]);
+    expect(vistaHojaPagos(hoja, marcada, defecto, { enSoles: TC }).bloques[0].kpis.total_comprometido.total).toBe(9440);
+  });
+
+  it("vive en la URL (`moneda=soles`), se quita con «Quitar filtros» y sin TC la opción no está", () => {
+    const p = filtros("moneda=soles");
+    expect(p).toMatchObject({ enSoles: true, moneda: null });
+    expect(consultaHojaPagos(p)).toBe("moneda=soles");
+    expect(hayFiltrosHojaPagos(p)).toBe(true);
+    expect(quitarFiltrosHojaPagos(p).enSoles).toBe(false);
+    const panel = fuente("src/app/(app)/compras/pagos/pagos-panel.tsx");
+    expect(panel).toMatch(/\(tc !== null \|\| p\.enSoles\) && <option value=\{MONEDA_EN_SOLES\}>/);
+    expect(panel).toContain("leidos.enSoles && hoja !== null && tc === null ? { ...leidos, enSoles: false }");
+  });
+});
+
+describe("R-35 · Mostrar pagados", () => {
+  const compras = [mixta, cancelada, entera, vieja];
+  const hoja = armar(compras, true);
+  const v = vistaHojaPagos(hoja, SIN, defecto, { pagados: true });
+  const b = v.bloques[0];
+
+  it("lo pagado va a su columna y no a los KPIs, al total ni a lo de hace 13 meses", () => {
+    expect(b.total.pagado).toMatchObject({ total: 700 + 250 + 400, partes: 3, partes_sin_oc: 0 });
+    expect(b.kpis.total_comprometido).toMatchObject({ total: 300, partes: 1 });
+    expect(b.total.total.total).toBe(300);
+    expect(b.filas.map((f) => [f.tipo, f.pagado?.total ?? 0])).toEqual([["adelanto", 950], ["contado", 400], ["credito", 0]]);
+    const h = html(createElement(CuadroPorMes, { bloque: b, meses: v.meses, conPagados: true }));
+    expect(h.indexOf("Pagado (últimos 12 meses)")).toBeGreaterThan(0);
+    expect(h.indexOf("Pagado (últimos 12 meses)")).toBeLessThan(h.indexOf("Vencido"));
+    // Sin el interruptor, ni la columna ni las partes pagadas.
+    const sin = vistaHojaPagos(armar(compras), SIN, defecto);
+    expect(sin.bloques[0].total.pagado).toBeUndefined();
+    expect(html(createElement(CuadroPorMes, { bloque: sin.bloques[0], meses: sin.meses }))).not.toContain("Pagado (últimos");
+  });
+
+  it("el detalle trae la fecha, quién la marcó y «Compra cancelada» (también apagando «sin OC emitida»)", () => {
+    const sur = v.detalle.get("PEN")!.find((p) => p.proveedor.nombre === "Taller Sur")!;
+    const h = html(createElement(DetalleProveedorModal, { proveedor: sur, moneda: "PEN", hoy: HOY, acciones: { onMarcar: () => {}, onDesmarcar: () => {} }, onCerrar: () => {} }));
+    expect(h).toContain("C-000304 · OC 5004 · Compra cancelada");
+    expect(h).toContain("Pagado el 03-nov-26");
+    expect(h).toContain("Marcó Planner Uno");
+    expect(h).not.toContain("Sin OC emitida");
+    expect(h).not.toContain("999");
+    const firmes = vistaHojaPagos(hoja, SIN, { ...defecto, incluir_sin_oc: false }, { pagados: true });
+    expect(firmes.bloques[0].total.pagado?.total).toBe(1350);
+  });
+
+  it("desmarcar una parte de una compra cancelada no la vuelve a sumar: ya no se debe", () => {
+    const p = hoja.pagos.find((x) => x.compra.cancelada)!;
+    const marcada = new Map([[p.id, { ...p, pagado: null, estado: "vencido" } as PagoApi]]);
+    const vv = vistaHojaPagos(hoja, marcada, defecto, { pagados: true });
+    expect(vv.bloques[0].kpis.total_comprometido.total).toBe(300);
+    expect(vv.bloques[0].total.pagado?.total).toBe(1100);
+  });
+
+  it("en el celular, «Pagado» es la última tarjeta, con los proveedores que ya no deben nada", () => {
+    const ts = tarjetasMesPagos(b, v.meses, v.detalle.get("PEN"));
+    expect(ts.map((t) => t.clave)).toEqual(["2027-01", "pagado"]);
+    expect(ts[1].proveedores.map((p) => p.proveedor.nombre)).toEqual(["Proveedor Norte", "Feria Sur", "Taller Sur"]);
+    expect(filtros("pagados=1").pagados).toBe(true);
+    expect(consultaHojaPagos(filtros("pagados=1"))).toBe("pagados=1");
+  });
+});
+
+describe("R-36 · Excel completo", () => {
+  const sinRef = { lineas: [{ activo: true, unidades: 100, unidades_canceladas: 0, costo_unitario: 20 }] };
+  const faltantes = [
+    compra({ numero: "C-000401", referencia: "PO-1", etapa: "negociacion" }, { ...sinRef, proveedor: NORTE_E2 }),
+    compra({ numero: "C-000402", referencia: "PO-2", moneda: "USD", numero_oc: "6002", ...firme }, { ...sinRef, proveedor: MALO, mia: true }),
+    compra({ numero: "C-000403", referencia: null, ...firme }, { ...sinRef, proveedor: SUR_E2 }),
+    compra({ numero: "C-000404", referencia: "PO-9", ...firme }, { ...sinRef, proveedor: SUR_E2 }),
+    compra({ numero: "C-000405", referencia: "po-9 ", ...firme }, { ...sinRef, proveedor: SUR_E2 }),
+  ];
+  const hoja = armar([usd, pen, mixta, ...faltantes], true);
+  const libro = (q = "", op: { enSoles?: boolean; pagados?: boolean; mias?: boolean } = {}) => {
+    const p = filtros(q);
+    const mias = op.mias === true;
+    const f = filtrosDeParametros(p, mias);
+    const vista = vistaHojaPagos(hoja, SIN, f, { enSoles: op.enSoles ? TC : null, pagados: op.pagados });
+    return libroPagosExcel({ hoja, vista, textoFiltros: textoFiltrosHojaPagos(p, mias, op.enSoles ? TC : null), mias, moneda: f.moneda, enSoles: op.enSoles === true });
+  };
+
+  it("trae las tres hojas, con los filtros en la primera fila de cada una", () => {
+    const l = libro("moneda=PEN");
+    expect(Object.keys(l)).toEqual(["PAGOS", "POR_MES", "SIN_FORMA_DE_PAGO"]);
+    for (const h of Object.values(l)) expect(String(h[0][0])).toContain("Moneda: PEN");
+  });
+
+  it("POR_MES: una fila por proveedor y el total de cada moneda, sin mezclarlas", () => {
+    const h = libro().POR_MES;
+    const col = (c: string) => h[1].indexOf(c);
+    expect(h.slice(2).map((f) => [f[0], f[1], f[col("2027-01")], f[col("Total comprometido")]])).toEqual([
+      ["PEN", "Taller Sur", 9440, 9440],
+      ["PEN", "Proveedor Norte", 300, 300],
+      ["PEN", "TOTAL PEN", 9740, 9740],
+      ["USD", "Proveedor Norte", 12000, 12000],
+      ["USD", "TOTAL USD", 12000, 12000],
+    ]);
+  });
+
+  it("PAGOS suma «Pagado el» solo con «Mostrar pagados» y el equivalente solo en soles, sin perder el monto original", () => {
+    expect(libro().PAGOS[1]).toEqual([...COLUMNAS_EXCEL_PAGOS]);
+    const h = libro("pagados=1&moneda=soles", { enSoles: true, pagados: true }).PAGOS;
+    const col = (c: string) => h[1].indexOf(c);
+    expect(String(h[0][0])).toContain("al TC teórico S/ 3.50 por US$ (versión 4), referencial");
+    const fila = (n: string, tipo: string) => h.find((f) => f[col("Compra")] === n && f[col("Tipo")] === tipo)!;
+    expect([col("Monto"), col("Moneda"), col(COLUMNA_EXCEL_EN_SOLES)].map((i) => fila("C-000301", "Crédito")[i])).toEqual([12000, "USD", 42000]);
+    expect(fila("C-000303", "Adelanto")[col("Pagado el")]).toBe("2026-12-05");
+    expect(fila("C-000303", "Adelanto")[col("Marcado por")]).toBe("Planner Uno");
+    expect(fila("C-000303", "Contado")[col("Pagado el")]).toBe("");
+  });
+
+  it("SIN_FORMA_DE_PAGO: las columnas de la hoja PAGOS del importador delante, primero las de OC emitida, y qué hacer con cada una", () => {
+    const h = libro().SIN_FORMA_DE_PAGO;
+    expect(h[1]).toEqual([...COLUMNAS_EXCEL_SIN_FORMA]);
+    expect(COLUMNAS_EXCEL_SIN_FORMA.slice(0, 2)).toEqual(["PROVEEDOR", "REFERENCIA"]);
+    const porCompra = new Map(h.slice(2).map((f) => [f[2], f]));
+    expect(h.slice(2).at(-1)?.[2]).toBe("C-000401");
+    expect(porCompra.get("C-000402")).toEqual([`'${MALO.nombre}`, "PO-2", "C-000402", "6002", "Sí", "USD", 2000, "Copia PROVEEDOR y REFERENCIA en la hoja PAGOS de la plantilla."]);
+    expect(porCompra.get("C-000401")?.[7]).toContain("CON_IGV = NO");
+    expect(porCompra.get("C-000403")?.[7]).toContain("no tiene referencia");
+    for (const n of ["C-000404", "C-000405"]) expect(porCompra.get(n)?.[7]).toContain("la misma referencia");
+    // Los mismos filtros del aviso de la pantalla.
+    expect(libro("moneda=USD").SIN_FORMA_DE_PAGO.slice(2).map((f) => f[2])).toEqual(["C-000402"]);
+    expect(libro("", { mias: true }).SIN_FORMA_DE_PAGO.slice(2).map((f) => f[2])).toEqual(["C-000402"]);
   });
 });

@@ -129,6 +129,10 @@ export type ModalidadPago = (typeof MODALIDADES_PAGO)[number];
 
 /** Partes por compra (también lo exige `compra_escribir_pagos`). */
 export const MAX_PARTES_PAGO = 24;
+/** 08p E2 (§4.3): el filtro «Forma de pago» del Registro (`?forma_pago=`), siempre sobre compras no canceladas. */
+export const FILTROS_FORMA_PAGO = ["sin", "no_cuadra", "con_avisos"] as const;
+export type FiltroFormaPago = (typeof FILTROS_FORMA_PAGO)[number];
+
 /** ±1.00 en la moneda de la compra: SOLO decide el aviso `pagos_no_cuadran`; el cuadre nunca bloquea (decisión 572). */
 export const TOLERANCIA_CUADRE_PAGOS = 1;
 /** [E2] Aviso de crédito a más de estos días de la última llegada. */

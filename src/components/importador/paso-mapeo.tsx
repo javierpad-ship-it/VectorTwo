@@ -57,7 +57,10 @@ export function BotonesImportar({
   aplicado,
   onEnviar,
   textoAplicar = "Aplicar",
+  nadaQueAplicar = false,
 }: {
+  /** La vista previa vigente no escribiría nada: Aplicar queda deshabilitado (08p E2: un archivo solo con pagos en el que no entra ninguno). */
+  nadaQueAplicar?: boolean;
   /** El rótulo de «Aplicar» (p. ej. 08k: «Aplicar · 18 filas quedan fuera por proveedores sin resolver»). */
   textoAplicar?: string;
   mapeoCompleto: boolean;
@@ -77,8 +80,8 @@ export function BotonesImportar({
       <Button
         variante="secundario"
         onClick={() => onEnviar("aplicar")}
-        disabled={!previaVigente || enviando !== null || aplicado}
-        title={previaVigente ? undefined : "Primero previsualiza este archivo con este mapeo."}
+        disabled={!previaVigente || enviando !== null || aplicado || nadaQueAplicar}
+        title={nadaQueAplicar ? "No hay nada que aplicar: revisa los motivos en la previsualización." : previaVigente ? undefined : "Primero previsualiza este archivo con este mapeo."}
       >
         {enviando === "aplicar" ? "Aplicando…" : textoAplicar}
       </Button>

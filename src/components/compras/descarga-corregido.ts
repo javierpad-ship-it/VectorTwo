@@ -1,6 +1,8 @@
 import { descargarLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
 import { nombreBase } from "@/lib/arbol/leer-archivo";
 import { PATRON_CODIGO_AGRUPADOR } from "@/lib/compras/agrupadores/tipos";
+import { celdaReversible, COLUMNAS_PAGOS_ARCHIVO, ENCABEZADOS_PAGOS_ARCHIVO, HOJA_PAGOS_ARCHIVO, type HojaPagosLeida } from "@/lib/compras/hoja-pagos-archivo";
+import { claveProveedor } from "@/lib/compras/proveedores";
 import type { CampoArchivoCompra, CeldaCorregidaApi } from "@/lib/compras/tipos-api";
 import { celdaSegura } from "@/lib/mesa/excel";
 import type { Hoja } from "@/lib/proyeccion/excel";
@@ -81,13 +83,36 @@ export function libroCorregido({
   return [columnas, ...filas];
 }
 
+/**
+ * 08p E2: la hoja `PAGOS` del archivo, tal como se leyó, para el libro corregido (sin ella, al volver a subirlo se perdería la forma de pago). Un
+ * proveedor resuelto en pantalla lleva su nombre nuevo, igual que en la hoja de compras: así las dos siguen siendo la misma compra. `null` si el
+ * archivo no trae pagos.
+ */
+export function hojaPagosCorregida(pagos: HojaPagosLeida | null, resoluciones: readonly { nombre: string; proveedor: string }[]): Hoja | null {
+  if (pagos === null || pagos.conDatos === 0) return null;
+  const nuevo = new Map(resoluciones.map((r) => [claveProveedor(r.nombre), r.proveedor]));
+  const filas = pagos.filas.filter((f) => Object.values(f).some((v) => v !== ""));
+  return [
+    [...ENCABEZADOS_PAGOS_ARCHIVO],
+    ...filas.map((f) =>
+      COLUMNAS_PAGOS_ARCHIVO.map(({ campo }) => {
+        if (campo === "monto") return /^\d+(\.\d+)?$/.test(f.monto) ? Number(f.monto) : celdaReversible(f.monto);
+        return celdaReversible(campo === "proveedor" ? (nuevo.get(claveProveedor(f.proveedor)) ?? f.proveedor) : f[campo]);
+      }),
+    ),
+  ];
+}
+
 /** Arma el libro corregido y lo descarga (SheetJS se carga bajo demanda, como la plantilla). La hoja conserva el nombre de la del archivo. */
 export async function descargarArchivoCorregido(args: {
   archivo: Pick<ArchivoImportacion, "nombre" | "columnas" | "filas" | "hoja">;
   mapeo: Mapeo<CampoCompra>;
   campos: readonly CampoImportador<CampoCompra>[];
   celdas: readonly CeldaCorregidaApi[];
+  pagos?: HojaPagosLeida | null;
+  resoluciones?: readonly { nombre: string; proveedor: string }[];
 }): Promise<void> {
   const hoja = libroCorregido(args);
-  await descargarLibro({ [args.archivo.hoja ?? "COMPRAS"]: hoja }, nombreArchivoCorregido(args.archivo.nombre));
+  const pagos = hojaPagosCorregida(args.pagos ?? null, args.resoluciones ?? []);
+  await descargarLibro({ [args.archivo.hoja ?? "COMPRAS"]: hoja, ...(pagos ? { [HOJA_PAGOS_ARCHIVO]: pagos } : {}) }, nombreArchivoCorregido(args.archivo.nombre));
 }

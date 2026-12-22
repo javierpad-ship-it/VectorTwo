@@ -32,6 +32,8 @@ export type CompraParaHoja = {
     usuario_nombre: string | null;
     /** E2: para los avisos de fecha (§5.3). */
     fecha_compra?: string | null;
+    /** E2: la clave de la hoja `PAGOS` del importador, con el proveedor. */
+    referencia?: string | null;
   };
   /** E2: primer y último mes de llegada vigente; sin ellas no hay avisos de llegada. */
   llegadas?: LlegadasCompra | null;
@@ -52,6 +54,12 @@ const PRIORIDAD_MONEDA: Readonly<Record<string, number>> = { PEN: 0, USD: 1 };
 export const compararMonedas = (a: string, b: string): number => (PRIORIDAD_MONEDA[a] ?? 2) - (PRIORIDAD_MONEDA[b] ?? 2) || comparar(a, b);
 const estadoDe = (e: string): EstadoCompra => (ESTADOS_COMPRA as readonly string[]).includes(e) ? (e as EstadoCompra) : "confirmada";
 
+/** `(PROVEEDOR, REFERENCIA)` como la compara el importador (`claveCompraImportacion`); `null` sin referencia. */
+const claveImportar = (c: CompraParaHoja): string | null => {
+  const referencia = (c.compra.referencia ?? "").trim();
+  return referencia === "" ? null : `${c.proveedor.nombre.trim().toUpperCase()}|${referencia.toUpperCase()}`;
+};
+
 /**
  * `HojaPagosApi`: las partes sin pagar de las compras no canceladas y, con `pagados_desde` (E2), las PAGADAS desde esa fecha real, también de
  * las canceladas (de una cancelada nunca salen partes sin pagar ni va a `sin_forma_pago`). `firme` = estado
@@ -62,6 +70,11 @@ export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: s
   const pagadosDesde = ctx.pagados_desde ?? null;
   const pagos: PagoHojaApi[] = [];
   const sinForma: SinFormaPagoHojaApi[] = [];
+  const porClave = new Map<string, number>();
+  for (const c of compras) {
+    const clave = claveImportar(c);
+    if (clave !== null && estadoDe(c.compra.estado) !== "cancelada") porClave.set(clave, (porClave.get(clave) ?? 0) + 1);
+  }
   for (const c of compras) {
     const estado = estadoDe(c.compra.estado);
     const cancelada = estado === "cancelada";
@@ -79,6 +92,8 @@ export function armarHojaPagos(compras: readonly CompraParaHoja[], ctx: { hoy: s
         etapa,
         firme,
         proveedor: c.proveedor.nombre,
+        referencia: c.compra.referencia ?? null,
+        referencia_repetida: (porClave.get(claveImportar(c) ?? "") ?? 0) > 1,
         moneda,
         valor_para_pagar: forma.valor_para_pagar,
         mia: c.mia,
@@ -159,7 +174,14 @@ export const FILTROS_HOJA_PAGOS_DEFECTO: FiltrosHojaPagos = {
 export type CeldaHojaPagos = { total: number; sin_oc: number; partes: number; partes_sin_oc: number };
 
 /** Las columnas del cuadro: Vencido, un mes por columna de la ventana, Más adelante y Total. */
-export type CeldasPorMes = { vencido: CeldaHojaPagos; meses: CeldaHojaPagos[]; mas_adelante: CeldaHojaPagos; total: CeldaHojaPagos };
+export type CeldasPorMes = {
+  /** E2 («Mostrar pagados»): lo pagado en los últimos 12 meses. Informativo: nunca está en `total` ni en los KPIs. Ausente si no se muestra. */
+  pagado?: CeldaHojaPagos;
+  vencido: CeldaHojaPagos;
+  meses: CeldaHojaPagos[];
+  mas_adelante: CeldaHojaPagos;
+  total: CeldaHojaPagos;
+};
 
 export type FilaTipoHojaPagos = CeldasPorMes & { tipo: TipoPago };
 export type CompraHojaAgregada = { compra: PagoHojaApi["compra"]; celdas: CeldasPorMes; partes: PagoHojaApi[] };
@@ -217,12 +239,12 @@ export function columnaDePago(p: Pick<PagoHojaApi, "fecha" | "pagado">, hoy: str
   return "mas_adelante";
 }
 
-/** Las partes que pasan los filtros (sin las ya pagadas). */
+/** Las partes que pasan los filtros (sin las ya pagadas ni, E2, las de una compra cancelada: una desmarcada ya no se debe). */
 export function filtrarPagosHoja(pagos: readonly PagoHojaApi[], f: FiltrosHojaPagos): PagoHojaApi[] {
   const q = f.q.trim().toLocaleLowerCase("es");
   const tipos = new Set(f.tipos.filter(esTipoPago));
   return pagos.filter((p) => {
-    if (p.pagado !== null) return false;
+    if (p.pagado !== null || p.compra.cancelada) return false;
     if (f.moneda !== null && p.compra.moneda !== f.moneda) return false;
     if (tipos.size > 0 && !tipos.has(p.tipo)) return false;
     if (!f.incluir_sin_oc && !p.compra.firme) return false;
@@ -236,10 +258,10 @@ export function filtrarPagosHoja(pagos: readonly PagoHojaApi[], f: FiltrosHojaPa
   });
 }
 
-const celdaVacia = (): CeldaHojaPagos => ({ total: 0, sin_oc: 0, partes: 0, partes_sin_oc: 0 });
+export const celdaVacia = (): CeldaHojaPagos => ({ total: 0, sin_oc: 0, partes: 0, partes_sin_oc: 0 });
 const celdasVacias = (n: number): CeldasPorMes => ({ vencido: celdaVacia(), meses: [...Array(n).keys()].map(celdaVacia), mas_adelante: celdaVacia(), total: celdaVacia() });
 /** Suma en centavos para no arrastrar error de coma flotante. */
-const sumarCentavos = (a: number, b: number) => Math.round(a * 100 + b * 100) / 100;
+export const sumarCentavos = (a: number, b: number) => Math.round(a * 100 + b * 100) / 100;
 
 function sumarEn(c: CeldaHojaPagos, p: PagoHojaApi): void {
   c.total = sumarCentavos(c.total, p.monto);

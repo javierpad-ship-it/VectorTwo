@@ -234,6 +234,7 @@ export async function leerHojaPagos(d: Db, usuario: UsuarioCompras, consulta: Ho
         pagos_con_igv: c.pagos_con_igv === true,
         usuario_nombre: c.usuario_nombre,
         fecha_compra: c.fecha_compra,
+        referencia: c.referencia,
       },
       llegadas: llegadasDeCompra(lineas.flatMap((l) => entregasPorLinea.get(l.id) ?? [])),
       proveedor: { id: c.proveedor_id, nombre: prov?.nombre ?? "Proveedor", es_intercompany: prov?.es_intercompany === true },

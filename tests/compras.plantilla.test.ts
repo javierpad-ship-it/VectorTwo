@@ -94,11 +94,11 @@ const columna = (h: Hoja, i: number) => h.slice(1).map((f) => f[i]);
 const tablaColumnas = (h: Hoja): Hoja => h.slice(h.findIndex((f) => f[0] === "COLUMNA") + 1);
 
 describe("plantilla de compras: el libro", () => {
-  it("trae COMPRAS primero (la cabecera de siempre y la fila de ejemplo), INSTRUCCIONES y una hoja por catálogo", () => {
+  it("trae COMPRAS primero (la cabecera de siempre y la fila de ejemplo), PAGOS (08p E2), INSTRUCCIONES y una hoja por catálogo", () => {
     for (const ci of [false, true]) {
       const { hojas, faltan } = libroPlantillaCompras({ cargaInicial: ci, catalogo: catalogoCompleto() });
       // 08n (R17): sin la hoja AGRUPACIONES, que solo servía para la columna AGRUPACION_MARCA.
-      expect(Object.keys(hojas)).toEqual(["COMPRAS", "INSTRUCCIONES", "GML", "MARCAS", "PROVEEDORES", "DESTINOS", "VIAJES", "EMBARQUES", "PAQUETES"]);
+      expect(Object.keys(hojas)).toEqual(["COMPRAS", "PAGOS", "INSTRUCCIONES", "GML", "MARCAS", "PROVEEDORES", "DESTINOS", "VIAJES", "EMBARQUES", "PAQUETES"]);
       expect(hojas.COMPRAS[0]).not.toContain("AGRUPACION_MARCA");
       expect(faltan).toEqual([]);
       const { columnas, fila } = plantillaCompras(ci);
@@ -125,7 +125,7 @@ describe("plantilla de compras: el libro", () => {
 
   it("sin catálogo, igual trae COMPRAS e INSTRUCCIONES, con la nota de lo que no se pudo leer", () => {
     const { hojas, faltan } = libroPlantillaCompras({ cargaInicial: false, catalogo: CATALOGO_PLANTILLA_VACIO });
-    expect(Object.keys(hojas)).toEqual(["COMPRAS", "INSTRUCCIONES"]);
+    expect(Object.keys(hojas)).toEqual(["COMPRAS", "PAGOS", "INSTRUCCIONES"]);
     expect(faltan).toEqual(["arbol", "marcas", "proveedores", "tiendas", "agrupadores"]);
     expect(hojas.COMPRAS[0]).toEqual(CABECERA_NORMAL);
     const texto = hojas.INSTRUCCIONES.flat().join("\n");
@@ -138,7 +138,7 @@ describe("plantilla de compras: el libro", () => {
     const roto = { ...catalogoCompleto(), marcas: null, arbol: { generos: null } as unknown as ArbolRespuesta };
     const { hojas, faltan } = libroPlantillaCompras({ cargaInicial: false, catalogo: roto });
     expect(faltan).toEqual(["arbol", "marcas"]);
-    expect(Object.keys(hojas)).toEqual(["COMPRAS", "INSTRUCCIONES", "PROVEEDORES", "DESTINOS", "VIAJES", "EMBARQUES", "PAQUETES"]);
+    expect(Object.keys(hojas)).toEqual(["COMPRAS", "PAGOS", "INSTRUCCIONES", "PROVEEDORES", "DESTINOS", "VIAJES", "EMBARQUES", "PAQUETES"]);
     expect(textoPlantillaIncompleta(faltan)).toContain("géneros, mundos y líneas (hoja GML); marcas (hoja MARCAS)");
   });
 

@@ -12,7 +12,7 @@ import { textoProximoHito } from "./vista-linea-tiempo";
 import { hrefEmbarque, hrefViaje, embarquesDeCompra, textoSinEmbarque, textoViajeCompra, unidadesSinEmbarque } from "./vista-agrupadores-compras";
 import { AYUDA_SIN_APROBACION, rotuloCompra, textoDiasEnEtapa } from "./vista-etapas";
 import { estadoCorreoSa } from "./vista-correo-sa";
-import { AYUDA_CHIP_SIN_FORMA_PAGO, muestraChipSinFormaPago } from "./vista-pagos";
+import { chipsFormaPago, textoModalidad, textoModalidadCorta } from "./vista-pagos";
 import {
   COLUMNAS_OCULTAS_COMPRAS,
   ETIQUETA_CORTA_AVISO_LINEA,
@@ -30,6 +30,19 @@ import {
   type OrdenCompras,
   type TotalesCompras,
 } from "./vista-compras";
+
+const ATRIBUTO_CHIP_FORMA_PAGO = { sin: "data-chip-sin-forma-pago", no_cuadra: "data-chip-pagos-no-cuadran", con_avisos: "data-chip-fechas-pago" } as const;
+
+/** 08p E2 (§4.3): la modalidad corta («Crédito 3»), con la larga en la ayuda; un guion si no tiene forma de pago. */
+function ModalidadCompra({ compra: c }: { compra: CompraApi }) {
+  const corta = textoModalidadCorta(c.forma_pago);
+  if (corta === null || !c.forma_pago) return SIN_DATO;
+  return (
+    <span className="whitespace-nowrap text-xs" title={textoModalidad(c.forma_pago)}>
+      {corta}
+    </span>
+  );
+}
 
 /** «🔴 Arribo · 18-nov-26 · Previsto» (+1 tramo): el hito más urgente de la compra, con el estado siempre en texto. */
 function ProximoHito({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
@@ -71,11 +84,11 @@ function EstadoCompra({ compra: c, hoy }: { compra: CompraApi; hoy?: string }) {
             <Badge tono="aviso">Sin aprobación</Badge>
           </span>
         )}
-        {muestraChipSinFormaPago(c) && (
-          <span title={AYUDA_CHIP_SIN_FORMA_PAGO} data-chip-sin-forma-pago>
-            <Badge tono="aviso">Sin forma de pago</Badge>
+        {chipsFormaPago(c).map((x) => (
+          <span key={x.id} title={x.ayuda} {...{ [ATRIBUTO_CHIP_FORMA_PAGO[x.id]]: true }}>
+            <Badge tono="aviso">{x.texto}</Badge>
           </span>
-        )}
+        ))}
       </p>
       {dias && <p className="whitespace-nowrap text-xs text-tinta-suave">{dias}</p>}
       {correo && <p className={`whitespace-nowrap text-xs ${correo.tono === "alerta" ? "font-medium text-alerta" : "text-tinta-suave"}`}>{correo.texto}</p>}
@@ -201,6 +214,14 @@ function TarjetaCompra({ compra: c, enlace, hoy, masColumnas }: { compra: Compra
         )}
         <span aria-hidden="true">·</span>
         <span className="whitespace-nowrap">{ETIQUETA_ORIGEN_COMPRA[c.origen]}</span>
+        {textoModalidadCorta(c.forma_pago) !== null && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              Pago: <ModalidadCompra compra={c} />
+            </span>
+          </>
+        )}
       </p>
       {embarques !== null && <div className="col-span-2">{embarques}</div>}
       {avisos !== null && <div className="col-span-2">{avisos}</div>}
@@ -329,6 +350,7 @@ export function ListaCompras({
       pie: totales && <span className="whitespace-nowrap num">{textoCostoTotales(totales)}</span>,
       render: (c) => <span className="whitespace-nowrap num">{textoCosto(c)}</span>,
     },
+    { clave: "forma_pago", titulo: "Forma de pago", className: "min-w-28", render: (c) => <ModalidadCompra compra={c} /> },
     { clave: "entregas", titulo: "Entregas", ordenable: true, render: (c) => <span className="whitespace-nowrap text-xs">{textoEntregas(c)}</span> },
     {
       clave: "embarques",

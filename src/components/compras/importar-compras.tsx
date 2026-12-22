@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataTable, type Columna } from "@/components/ui/data-table";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { Field, Textarea } from "@/components/ui/form";
+import { TarjetasDeColumnas } from "@/components/ui/tarjetas-columnas";
 import { MAX_MOTIVO_EVENTO } from "@/lib/compras/tipos";
 import { PasoArchivo } from "@/components/importador/paso-archivo";
 import { BotonesImportar, PasoMapeo } from "@/components/importador/paso-mapeo";
@@ -32,7 +34,7 @@ import { useProveedoresActivos } from "@/lib/compras/use-compras";
 import { ATRIBUTO_FOCO_BLOQUE, ATRIBUTO_FOCO_TARJETA, ID_BLOQUE_POR_RESOLVER, ID_VISTA_PREVIA_IMPORTAR, ResolverProveedoresImportacion } from "./resolver-proveedores-importacion";
 import type { ContextoCorrector } from "./corrector-comun";
 import { descargarArchivoCorregido } from "./descarga-corregido";
-import { PUNTOS_GUIA_IMPORTAR, TITULO_GUIA_IMPORTAR } from "./guia-importar";
+import { ENCABEZADO_MODALIDADES_GUIA, FILAS_MODALIDADES_GUIA, PUNTOS_GUIA_IMPORTAR, PUNTOS_GUIA_PAGOS, TITULO_GUIA_IMPORTAR, TITULO_GUIA_PAGOS, type PuntoGuia } from "./guia-importar";
 import { ATRIBUTO_FOCO_GRUPO, CeldaCorregir, claveFocoFila, CorrectorDeGrupo, PorCorregirImportacion, type Apertura } from "./por-corregir-importacion";
 import { useGuardiaSalida } from "./use-guardia-salida";
 import {
@@ -54,6 +56,20 @@ import { useRecomprobarContacto } from "./use-recomprobar-contacto";
 import { mesCorto, unidades } from "./formato";
 import { ReporteAgrupadoresCompras } from "./reporte-agrupadores-compras";
 import { SinFormaPagoImportacion } from "./sin-forma-pago-importacion";
+import { SIN_HOJA_COMPRAS, textoFaltanColumnasPagos, type ArchivoCompras } from "./leer-archivo-compras";
+import { PagosImportacion } from "./pagos-importacion";
+import { textoModalidad } from "./vista-pagos";
+import {
+  compararPagosAplicados,
+  formasDePagoQueEntran,
+  lineasConfirmarPagos,
+  mensajeConfirmarPagos,
+  textoAplicarPagos,
+  textoPagosFuera,
+  textoResumenPagos,
+  textoSinFormaDePagoPrevista,
+  resumenPagosImportacion,
+} from "./vista-pagos-importacion";
 import { CAMPOS_COMPRAS, plantillaCompras } from "./plantilla-compras";
 import { useImportarCompras } from "./use-importar-compras";
 import { usePlantillaCompras } from "./use-plantilla-compras";
@@ -113,14 +129,19 @@ function destinoFocoTrasResolver(resuelto: string | null, antes: readonly string
   return tarjeta ?? document.getElementById(ID_BLOQUE_POR_RESOLVER)?.querySelector<HTMLElement>(`[${ATRIBUTO_FOCO_BLOQUE}]`) ?? document.getElementById(ID_RESUMEN_VISTA_PREVIA);
 }
 
+/** 08p E2: el archivo solo trajo la hoja `PAGOS` (completa la forma de pago de compras que ya existen): nada de «0 compras» en los textos. */
+const esSoloPagos = (r: Pick<ReporteImportacionComprasApi, "totales" | "pagos">): boolean => r.totales.recibidas === 0 && (r.pagos?.filas ?? 0) > 0;
+
 /** 08k: el importador ya no crea proveedores, así que el resumen deja de decir «y N proveedores». */
 function resumen(r: ReporteImportacionComprasApi): string {
+  if (esSoloPagos(r) && r.pagos) return textoResumenPagos(r.pagos, r.modo === "aplicar");
   const verbo = r.modo === "aplicar" ? "Se crearon" : "Se crearán";
   const lineasNuevas = r.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0);
   return `${verbo} ${plural(r.compras_a_crear.length, "compra", "compras")} con ${plural(lineasNuevas, "línea nueva", "líneas nuevas")}.`;
 }
 
 function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi, cargaInicial: boolean, esComprador: boolean): string {
+  if (esSoloPagos(r) && r.pagos) return mensajeConfirmarPagos(nombre, r.pagos);
   const partes = [`¿Aplicar ${cargaInicial ? "la carga inicial de" : "la importación de"} ${nombre}? ${resumen({ ...r, modo: "previsualizar" })}`];
   if (cargaInicial) {
     partes.push(
@@ -133,6 +154,7 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
         : `Las compras nuevas entran en Negociación, a tu nombre: ${textoCuandoCuentanEnFrase()}. Si la referencia ya existe y está en negociación, se le agregan las líneas nuevas; si está en aprobación o tiene la OC emitida, esas filas se omiten. Se aplican una por una: si algo se corta, reimporta el archivo y se completará lo que falte.`,
     );
   }
+  partes.push(...lineasConfirmarPagos(r.pagos));
   const ag = totalesAgrupadores(r.agrupadores ?? []);
   if (ag.asignado > 0) partes.push(`Se asignará viaje o embarque a ${plural(ag.asignado, "fila", "filas")} del archivo (dos pasos más por compra: si uno falla, la compra queda sin ese viaje o embarque y reimportar lo completa).`);
   const oc = totalesOc(r.oc ?? []);
@@ -160,6 +182,9 @@ function mensajeConfirmarAplicar(nombre: string, r: ReporteImportacionComprasApi
  * sus filas fuera y aparece en «Proveedores por resolver», donde se elige un parecido u otro activo, se crea ahí mismo con su contacto o se
  * completa su contacto; la previsualización se rehace sola. «Aplicar» sigue habilitado (esas filas no entran) y, al aplicar, se dice si lo
  * aplicado difiere de lo previsto.
+ *
+ * 08p E2 (§4.4): la hoja `PAGOS` trae la forma de pago de las compras del archivo o de compras que ya existen. Un archivo solo con esa hoja no
+ * tiene columnas que mapear y se previsualiza y se aplica igual (`archivo.soloPagos`).
  */
 export function ImportarCompras({
   onAplicado,
@@ -194,7 +219,9 @@ export function ImportarCompras({
   const idsSinContacto = porResolver.flatMap((p) => (p.motivo === "sin_contacto" && p.proveedor ? [p.proveedor.id] : []));
   useRecomprobarContacto(final ? [] : idsSinContacto, () => setCambioEn(previaVigente?.firma ?? null));
   const ocupado = imp.enviando !== null;
-  const diferencias = final && imp.previsto ? compararAplicadoConPrevisto(imp.previsto, final) : [];
+  const diferencias = final && imp.previsto ? [...compararAplicadoConPrevisto(imp.previsto, final), ...compararPagosAplicados(imp.previsto.pagos, final.pagos)] : [];
+  const soloPagos = archivo?.soloPagos === true;
+  const faltanEnPagos = textoFaltanColumnasPagos(archivo?.pagos ?? null);
   // 08n (§4.5): con correcciones hechas y sin aplicar, salir de la pantalla pregunta antes.
   const guardia = useGuardiaSalida(imp.sinAplicar > 0);
   const [descargando, setDescargando] = useState(false);
@@ -286,7 +313,7 @@ export function ImportarCompras({
     if (!archivo) return;
     setDescargando(true);
     try {
-      await descargarArchivoCorregido({ archivo, mapeo: imp.mapeo, campos: CAMPOS, celdas: r.celdas_corregidas ?? [] });
+      await descargarArchivoCorregido({ archivo, mapeo: imp.mapeo, campos: CAMPOS, celdas: r.celdas_corregidas ?? [], pagos: archivo.pagos, resoluciones: imp.resoluciones.map((x) => ({ nombre: x.nombre, proveedor: x.proveedor.nombre })) });
     } catch (e) {
       imp.setError(`No se pudo armar el archivo corregido: ${mensajeError(e)}`);
     } finally {
@@ -303,7 +330,7 @@ export function ImportarCompras({
 
       <Card
         titulo="Plantilla y modo"
-        descripcion="Descarga la plantilla, llénala con las compras y súbela. Trae la hoja COMPRAS para llenar, una hoja INSTRUCCIONES con qué poner en cada columna y hojas con los valores válidos (géneros, mundos y líneas, marcas, proveedores, destinos, viajes y embarques). Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: si un código no existe, al previsualizar lo eliges o lo creas."
+        descripcion="Descarga la plantilla, llénala con las compras y súbela. Trae la hoja COMPRAS para llenar, la hoja PAGOS para la forma de pago (también de compras que ya existen), una hoja INSTRUCCIONES con qué poner en cada columna y hojas con los valores válidos (géneros, mundos y líneas, marcas, proveedores, destinos, viajes y embarques). Cada línea necesita proveedor, fecha, referencia y número de línea: con eso, reimportar el mismo archivo no duplica nada. VIAJE, EMBARQUE y PAQUETE son opcionales: si un código no existe, al previsualizar lo eliges o lo creas."
       >
         <div className="space-y-3">
           <GuiaImportar />
@@ -348,12 +375,33 @@ export function ImportarCompras({
         archivo={archivo}
         leyendo={imp.leyendo}
         descripcion="CSV o Excel (.xlsx, .xls) con la cabecera de la plantilla. Se lee en tu navegador; solo se envían las columnas mapeadas."
-        hintHoja="El libro tiene varias hojas; elige la que contiene las compras (la hoja MEZCLA de varias marcas se activa con la herramienta del comprador)."
+        hintHoja="El libro tiene varias hojas; elige la que contiene las compras. La hoja PAGOS se lee siempre."
+        opcionNinguna={archivo?.pagos && archivo.pagos.conDatos > 0 ? { valor: SIN_HOJA_COMPRAS, texto: "Ninguna (solo la hoja PAGOS)" } : undefined}
+        resumen={archivo ? resumenArchivo(archivo) : undefined}
         onElegir={imp.elegirArchivo}
         onCambiarHoja={imp.cambiarHoja}
       />
 
-      {archivo && (
+      {faltanEnPagos && <Alert tono="aviso">{faltanEnPagos} Por ahora se importarían solo las compras, sin forma de pago.</Alert>}
+
+      {archivo && soloPagos && (
+        <Card titulo="2. Revisar" descripcion="Este archivo no trae compras nuevas: solo completa la forma de pago de compras que ya existen, buscándolas por PROVEEDOR y REFERENCIA. No hay columnas que elegir.">
+          <div className="flex flex-wrap items-center gap-2">
+            <BotonesImportar
+              mapeoCompleto
+              enviando={imp.enviando}
+              previaVigente={previaVigente !== null}
+              previaDesactualizada={imp.previa !== null && previaVigente === null}
+              aplicado={final !== null}
+              nadaQueAplicar={previaVigente !== null && formasDePagoQueEntran(previaVigente.reporte.pagos) === 0}
+              onEnviar={(modo) => void imp.enviar(modo)}
+              textoAplicar={previaVigente ? textoAplicarPagos(previaVigente.reporte.pagos) : "Aplicar"}
+            />
+          </div>
+        </Card>
+      )}
+
+      {archivo && !soloPagos && (
         <PasoMapeo
           campos={CAMPOS}
           columnas={archivo.columnas}
@@ -417,13 +465,19 @@ export function ImportarCompras({
 
           {final && (
             <>
-              <Alert tono={final.no_aplicadas.length === 0 && totalesAgrupadores(final.agrupadores ?? []).no_asignado === 0 ? "exito" : "alerta"}>
+              <Alert tono={final.no_aplicadas.length === 0 && totalesAgrupadores(final.agrupadores ?? []).no_asignado === 0 && !(final.pagos?.avisos ?? []).some((a) => a.codigo === "pago_no_aplicado") ? "exito" : "alerta"}>
                 {final.no_aplicadas.length === 0 ? "Importación aplicada. " : `Importación aplicada con ${plural(final.no_aplicadas.length, "compra sin aplicar", "compras sin aplicar")}: pulsa Previsualizar otra vez y aplica de nuevo; se completará lo que falte. `}
                 {resumen(final)}
-                <span className="ml-3">
-                  <Button tamano="sm" onClick={onAplicado}>
+                {!esSoloPagos(final) && final.pagos && final.pagos.filas > 0 && <> {textoResumenPagos(final.pagos, true)}</>}
+                <span className="mt-2 flex flex-wrap gap-2">
+                  <Button tamano="sm" className="tactil:min-h-11" onClick={onAplicado}>
                     Ver las compras
                   </Button>
+                  {formasDePagoQueEntran(final.pagos) > 0 && (
+                    <EnlaceBoton href="/compras/pagos" variante="secundario" tamano="sm" className="tactil:min-h-11">
+                      Ver Pagos comprometidos
+                    </EnlaceBoton>
+                  )}
                 </span>
               </Alert>
               {aplicadasTexto && <Alert tono="info">{aplicadasTexto}</Alert>}
@@ -470,27 +524,68 @@ export function AvisoPreviaRehaciendo({ fallo }: { fallo: boolean }) {
   );
 }
 
-/** «¿Cómo lleno el archivo?» (ficha 08n §4.1): el mismo texto de la hoja INSTRUCCIONES, plegado bajo el título. */
+/** Lo leído del archivo, para la línea bajo el selector: «plantilla.xlsx · hoja COMPRAS · 12 filas · hoja PAGOS · 34 filas». */
+function resumenArchivo(a: ArchivoCompras): ReactNode {
+  return (
+    <>
+      <strong className="break-all text-tinta">{a.nombre}</strong>
+      {!a.soloPagos && (
+        <>
+          {a.hoja && (
+            <>
+              {" "}
+              · hoja <strong className="text-tinta">{a.hoja}</strong>
+            </>
+          )}{" "}
+          · {plural(a.filas.length, "fila", "filas")}
+        </>
+      )}
+      {a.pagos && a.pagos.faltan.length === 0 && (
+        <>
+          {" "}
+          · hoja <strong className="text-tinta">{a.pagos.hoja}</strong> · {plural(a.pagos.conDatos, "pago", "pagos")}
+          {a.pagos.ejemplos > 0 && " (sin contar las filas de ejemplo)"}
+        </>
+      )}
+    </>
+  );
+}
+
+function ListaGuia({ puntos }: { puntos: readonly PuntoGuia[] }) {
+  return (
+    <ol className="list-decimal space-y-1.5 pl-5">
+      {puntos.map((p) => (
+        <li key={p.texto}>
+          {p.texto}
+          {p.sub && (
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {p.sub.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const COLUMNAS_MODALIDADES: Columna<readonly string[]>[] = ENCABEZADO_MODALIDADES_GUIA.map((titulo, i) => ({ clave: String(i), titulo, render: (f) => (i === 0 ? <span className="font-medium">{f[i]}</span> : <span className="text-xs">{f[i]}</span>) }));
+
+/** «¿Cómo lleno el archivo?» (ficha 08n §4.1 y 08p §4.4): el mismo texto de la hoja INSTRUCCIONES, plegado bajo el título. */
 export function GuiaImportar() {
   return (
     <details className="rounded-lg border border-borde bg-superficie">
       <summary className="cursor-pointer px-4 py-2 text-sm font-medium tactil:min-h-11">¿Cómo lleno el archivo?</summary>
       <div className="space-y-2 px-4 pb-4 text-sm">
         <p className="font-semibold">{TITULO_GUIA_IMPORTAR}</p>
-        <ol className="list-decimal space-y-1.5 pl-5">
-          {PUNTOS_GUIA_IMPORTAR.map((p) => (
-            <li key={p.texto}>
-              {p.texto}
-              {p.sub && (
-                <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {p.sub.map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
+        <ListaGuia puntos={PUNTOS_GUIA_IMPORTAR} />
+        <p className="pt-3 font-semibold">{TITULO_GUIA_PAGOS}</p>
+        <ListaGuia puntos={PUNTOS_GUIA_PAGOS} />
+        <div className="hidden md:block">
+          <DataTable etiqueta="Las cinco formas de pago" columnas={COLUMNAS_MODALIDADES} filas={[...FILAS_MODALIDADES_GUIA]} claveFila={(f) => f[0]} />
+        </div>
+        <TarjetasDeColumnas className="space-y-2 md:hidden" etiqueta="Las cinco formas de pago" columnas={COLUMNAS_MODALIDADES} filas={FILAS_MODALIDADES_GUIA} claveFila={(f) => f[0]} ancho={{ "0": 3, "1": 3, "2": 3 }} />
       </div>
     </details>
   );
@@ -585,6 +680,12 @@ export function ReporteImportacionCompras({
   const nFechasLeidas = reporte.resumen?.fechas_leidas_como_mes ?? fechasLeidas.length;
   const otrosAvisos = reporte.avisos.filter((a) => a.aviso !== "fecha_leida_como_mes");
   const lineasNuevas = reporte.compras_a_crear.reduce((a, c) => a + c.lineas_nuevas, 0);
+  // 08p E2: la hoja PAGOS. `traePagos`: el archivo la trae con algo escrito; `soloPagos`: no trae compras.
+  const pagos = reporte.pagos;
+  const traePagos = (pagos?.filas ?? 0) > 0;
+  const soloPagos = esSoloPagos(reporte);
+  const sinForma = aplicado ? null : textoSinFormaDePagoPrevista(reporte, traePagos);
+  const pagosFuera = !aplicado && pagos ? textoPagosFuera(resumenPagosImportacion(pagos), false) : null;
 
   const columnasCompras: Columna<CompraImportacionApi>[] = [
     { clave: "proveedor", titulo: "Proveedor", render: (c) => <span className="font-medium">{c.proveedor}</span> },
@@ -594,6 +695,10 @@ export function ReporteImportacionCompras({
     { clave: "lineas", titulo: "Líneas", className: "text-right", render: (c) => <span className="num">{c.lineas}</span> },
     { clave: "nuevas", titulo: "Nuevas", className: "text-right", render: (c) => <span className="num">{c.lineas_nuevas}</span> },
     { clave: "existente", titulo: "Compra", render: (c) => (c.existente ? <span className="text-xs">se agregan a {c.existente.numero}</span> : <Badge tono="exito">Compra nueva</Badge>) },
+    // 08p E2: con la que QUEDA la compra. `undefined`: otra persona la definió entretanto.
+    ...(reporte.compras_a_crear.some((c) => c.forma_pago !== undefined)
+      ? [{ clave: "forma_pago", titulo: "Forma de pago", render: (c) => (c.forma_pago ? <span className="text-xs">{textoModalidad(c.forma_pago)}</span> : c.forma_pago === null ? <span className="text-xs text-aviso">{aplicado ? "sin forma de pago" : "se importará sin forma de pago"}</span> : "—") } satisfies Columna<CompraImportacionApi>]
+      : []),
   ];
 
   const columnasLineas: Columna<LineaImportacionApi>[] = [
@@ -644,17 +749,23 @@ export function ReporteImportacionCompras({
   ];
 
   return (
-    <Card titulo={titulo} descripcion={descripcionTotales(reporte.totales)}>
+    <Card titulo={titulo} descripcion={soloPagos && pagos ? `${plural(pagos.filas, "fila leída", "filas leídas")} de la hoja PAGOS` : descripcionTotales(reporte.totales)}>
       <div className="space-y-5">
         {/* QA 08k (§4.1): el resumen de la vista previa, adonde va el foco tras resolver el último proveedor si ya no queda el bloque. */}
-        {!aplicado && porResolver !== null && (
+        {!aplicado && (porResolver !== null || soloPagos) && (
           <p id={ID_RESUMEN_VISTA_PREVIA} tabIndex={-1} className="text-sm font-medium text-tinta outline-none">
             {resumen(reporte)}
+            {!soloPagos && traePagos && pagos && <> {textoResumenPagos(pagos, false)}</>}
           </p>
         )}
+        {pagosFuera && <p className="-mt-3 text-sm text-tinta">{pagosFuera} Más abajo está el motivo de cada una.</p>}
         {resumenErrores && <p className="-mt-3 text-sm text-tinta">{resumenErrores}</p>}
-        {reporte.totales.nuevas === 0 && reporte.omitidas.length === 0 && <Alert tono="info">Nada que cargar: todas las líneas del archivo ya existen con el mismo contenido.</Alert>}
+        {!soloPagos && reporte.totales.nuevas === 0 && reporte.omitidas.length === 0 && (
+          <Alert tono="info">{traePagos ? "Todas las líneas de compra del archivo ya existen con el mismo contenido: solo queda por mirar su forma de pago." : "Nada que cargar: todas las líneas del archivo ya existen con el mismo contenido."}</Alert>
+        )}
+        {sinForma && <Alert tono="aviso">{sinForma}</Alert>}
 
+        {!soloPagos && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Tarjeta
             titulo={aplicado ? "Se crearon" : "Se crearán"}
@@ -674,11 +785,14 @@ export function ReporteImportacionCompras({
           />
           <Tarjeta titulo="Omitidas" tono={reporte.omitidas.length > 0 ? "alerta" : "neutro"} filas={[["Filas", reporte.omitidas.length]]} />
         </div>
-        {reporte.k_prima && <p className="-mt-3 text-xs text-tinta-suave">Último mes publicado: {mesCorto(reporte.k_prima)}. Las entregas hasta ese mes sin unidades recibidas quedarán vencidas y la conciliación las mostrará.</p>}
+        )}
+        {!soloPagos && reporte.k_prima && <p className="-mt-3 text-xs text-tinta-suave">Último mes publicado: {mesCorto(reporte.k_prima)}. Las entregas hasta ese mes sin unidades recibidas quedarán vencidas y la conciliación las mostrará.</p>}
 
         {porResolver}
 
         {acciones?.bloque}
+
+        {pagos && <PagosImportacion pagos={pagos} aplicado={aplicado} nombreArchivo={nombreArchivo} />}
 
         {reporte.compras_a_crear.length > 0 && (
           <div className="space-y-2">

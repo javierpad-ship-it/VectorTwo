@@ -1,7 +1,7 @@
 import { formaPagoSchema, type FormaPagoCuerpo } from "@/lib/compras/esquemas";
-import { fechaPagoCorta, leerMontoPago, modalidadDeTipos, montoTexto, propuestaConIgv, redondear2, simboloMoneda, valorParaPagar } from "@/lib/compras/pagos";
-import { ANIOS_MAX_PAGO, FECHA_MIN_PAGO, MAX_PARTES_PAGO, TIPOS_PAGO, TOLERANCIA_CUADRE_PAGOS, type EtapaCompra, type ModalidadPago, type Moneda, type TipoPago } from "@/lib/compras/tipos";
-import { ETIQUETA_MODALIDAD_PAGO, ETIQUETA_TIPO_PAGO, type FormaPagoApi, type PagoApi } from "@/lib/compras/tipos-api";
+import { avisosDeFechaPago, conAvisosDeFecha, fechaPagoCorta, hayAdelantoDespuesDeOtroPago, leerMontoPago, modalidadDeTipos, montoTexto, propuestaConIgv, redondear2, simboloMoneda, valorParaPagar, type LlegadasCompra } from "@/lib/compras/pagos";
+import { ANIOS_MAX_PAGO, FECHA_MIN_PAGO, MAX_PARTES_PAGO, TIPOS_PAGO, TOLERANCIA_CUADRE_PAGOS, type EtapaCompra, type FiltroFormaPago, type ModalidadPago, type Moneda, type TipoPago } from "@/lib/compras/tipos";
+import { CODIGOS_AVISO_FECHA_PAGO, ETIQUETA_MODALIDAD_PAGO, ETIQUETA_TIPO_PAGO, type FormaPagoApi, type PagoApi } from "@/lib/compras/tipos-api";
 import { formatearDecimal, plural } from "@/lib/formato";
 import { leerNumero } from "./vista-captura";
 
@@ -391,10 +391,23 @@ export function validarPagos(b: BorradorPagos, valor: number | null, hoy: string
   return { errores, cuerpo, primerError: null };
 }
 
-/** Avisos de una fila que NO bloquean (§4.1): la fecha ya pasó (sin pagar). */
-export function avisosFila(f: Pick<FilaPago, "fecha" | "pagada">, hoy: string): string[] {
-  if (f.pagada !== null || !FECHA.test(f.fecha) || f.fecha >= hoy) return [];
-  return ["La fecha ya pasó: se guarda igual y saldrá como vencida en Pagos comprometidos."];
+/** Con qué se compara la fecha de una parte (§5.3): la fecha de la compra y sus meses de llegada, los de ahora en la pantalla. */
+export type FechasCompra = { fecha_compra?: string | null; llegadas?: LlegadasCompra | null };
+
+/** Avisos de una fila que NO bloquean (§4.1): la fecha ya pasó (sin pagar) y, E2, la fecha contra la compra y sus llegadas (§5.3). */
+export function avisosFila(f: Pick<FilaPago, "tipo" | "fecha" | "pagada">, hoy: string, compra: FechasCompra = {}): string[] {
+  if (f.pagada !== null || !FECHA.test(f.fecha)) return [];
+  const fechaCompra = FECHA.test(compra.fecha_compra ?? "") ? compra.fecha_compra : null;
+  return [
+    ...(f.fecha < hoy ? ["La fecha ya pasó: se guarda igual y saldrá como vencida en Pagos comprometidos."] : []),
+    ...avisosDeFechaPago(f, { fecha_compra: fechaCompra, llegadas: compra.llegadas }).map((a) => a.texto),
+  ];
+}
+
+/** E2 (§5.3): un adelanto con fecha posterior a la de un contado o un crédito; `null` si no hay. Es de la compra, no de una fila. */
+export function avisoAdelantoTarde(b: Pick<BorradorPagos, "filas">): string | null {
+  const partes = b.filas.filter((f) => FECHA.test(f.fecha)).map((f) => ({ tipo: f.tipo, fecha: f.fecha, pagado_el: f.pagada?.el ?? null }));
+  return hayAdelantoDespuesDeOtroPago(partes) ? "Hay un adelanto después de un pago de contado o de crédito: revisa las fechas." : null;
 }
 
 // ─── Rótulos de la tarjeta del detalle ───
@@ -474,6 +487,41 @@ export const TEXTO_SIN_FORMA_PAGO = "Esta compra no tiene forma de pago. Complé
 /** 08p (§4.5): el chip «Sin forma de pago» del Registro (fila y tarjeta del celular): no canceladas sin ninguna parte. */
 export const muestraChipSinFormaPago = (c: { estado: string; forma_pago?: { cuadre: string } | null }): boolean =>
   c.estado !== "cancelada" && c.forma_pago?.cuadre === "sin_forma_pago";
+/** 08p E2 (§4.3): el filtro «Forma de pago» del Registro y los chips de la fila dicen lo mismo. */
+export const ETIQUETA_FILTRO_FORMA_PAGO: Record<FiltroFormaPago, string> = { sin: "Sin forma de pago", no_cuadra: "Pagos no cuadran", con_avisos: "Revisar fechas de pago" };
+
+/** Los chips de aviso de la forma de pago de una compra (como los filtros del Registro: nunca en una cancelada). `ayuda`: qué pasa. */
+export function chipsFormaPago(c: { estado: string; forma_pago?: FormaPagoApi | null }): { id: FiltroFormaPago; texto: string; ayuda: string }[] {
+  const f = c.forma_pago;
+  if (!f || c.estado === "cancelada") return [];
+  const chip = (id: FiltroFormaPago, ayuda: string) => ({ id, texto: ETIQUETA_FILTRO_FORMA_PAGO[id], ayuda });
+  if (muestraChipSinFormaPago(c)) return [chip("sin", AYUDA_CHIP_SIN_FORMA_PAGO)];
+  const textos = (codigos: readonly string[]) => [...new Set(f.avisos.filter((a) => codigos.includes(a.codigo)).map((a) => a.texto))].join(" ");
+  return [
+    ...(f.cuadre === "no_cuadra" ? [chip("no_cuadra", textos(["pagos_no_cuadran"]) || "Los pagos no suman el valor de la compra.")] : []),
+    ...(conAvisosDeFecha(f) ? [chip("con_avisos", textos(CODIGOS_AVISO_FECHA_PAGO))] : []),
+  ];
+}
+
+/** La modalidad corta de la columna «Forma de pago» del Registro: «Crédito 3», «Adel. + créd. 1+2», «Adel. + cont.», «Contado». `null` sin partes. */
+export function textoModalidadCorta(f: Pick<FormaPagoApi, "modalidad" | "partes"> | null | undefined): string | null {
+  if (!f || f.modalidad === null) return null;
+  const { adelanto, contado, credito } = f.partes;
+  const n = (x: number) => (x > 1 ? ` ${x}` : "");
+  switch (f.modalidad) {
+    case "adelanto":
+      return `Adelanto${n(adelanto)}`;
+    case "contado":
+      return `Contado${n(contado)}`;
+    case "credito":
+      return `Crédito${n(credito)}`;
+    case "adelanto_contado":
+      return `Adel. + cont.${adelanto + contado > 2 ? ` ${adelanto}+${contado}` : ""}`;
+    case "adelanto_credito":
+      return `Adel. + créd. ${adelanto}+${credito}`;
+  }
+}
+
 export const AYUDA_CHIP_SIN_FORMA_PAGO = "No tiene forma de pago: no cuenta en Pagos comprometidos. Ábrela para completarla.";
 
 /** Cuándo frena (§4.2): en negociación, al proponer; en propuesta o aprobación, al emitir la OC; con OC emitida, nunca. */

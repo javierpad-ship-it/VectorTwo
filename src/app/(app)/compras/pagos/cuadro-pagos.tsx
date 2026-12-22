@@ -10,31 +10,33 @@ import { montoTexto } from "@/lib/compras/pagos";
 import type { BloqueMonedaHojaPagos, CeldasPorMes, CompraHojaAgregada, FilaTipoHojaPagos, ProveedorHojaAgregado } from "@/lib/compras/pagos-hoja";
 import {
   celdaDeColumna,
+  clavesColumnas,
   columnaDeParte,
   estadoParteHoja,
   hrefCompraHoja,
   rotuloCompraHoja,
   rotuloParteHoja,
   textoAvisosParte,
+  textoQuienMarco,
   tituloColumna,
   type ClaveColumnaPagos,
 } from "@/lib/compras/pagos-vista";
 import { ETIQUETA_TIPO_PAGO, type PagoHojaApi } from "@/lib/compras/tipos-api";
 import type { Mes } from "@/lib/compras/tipos";
-import { CeldaPagos, CLASE_AMBAR, colorDeColumna } from "./celdas-pagos";
+import { CeldaPagos, CLASE_AMBAR, colorDeColumna, MontoOriginal } from "./celdas-pagos";
 
 /** Lo que la hoja hace con una parte: marcarla como pagada o desmarcarla (cada botón sale según `puede_marcar` / `puede_desmarcar`). */
 export type AccionesParteHoja = { onMarcar: (p: PagoHojaApi) => void; onDesmarcar: (p: PagoHojaApi) => void };
 
-const clavesDe = (meses: readonly Mes[]): ClaveColumnaPagos[] => ["vencido", ...meses, "mas_adelante"];
-
-/** El encabezado de una columna: «Vencido» en ámbar; el resto, su título. */
+/** El encabezado de una columna: «Vencido» en ámbar, «Pagado (últimos 12 meses)» en gris y en dos renglones; el resto, su título. */
 const encabezadoColumna = (clave: ClaveColumnaPagos) =>
-  clave === "vencido" ? <span className={`whitespace-nowrap ${CLASE_AMBAR}`}>Vencido</span> : <span className="whitespace-nowrap">{tituloColumna(clave)}</span>;
+  clave === "pagado" ? (
+    <span className="block min-w-28 font-normal text-tinta-suave">{tituloColumna(clave)}</span>
+  ) : clave === "vencido" ? <span className={`whitespace-nowrap ${CLASE_AMBAR}`}>Vencido</span> : <span className="whitespace-nowrap">{tituloColumna(clave)}</span>;
 
-/** Las columnas de cifras comunes al cuadro y al detalle: Vencido, un mes por columna, Más adelante y Total. */
-function columnasCifras<T>(meses: readonly Mes[], celdas: (f: T) => CeldasPorMes | null, pie?: CeldasPorMes): Columna<T>[] {
-  const cols: Columna<T>[] = clavesDe(meses).map((clave) => ({
+/** Las columnas de cifras comunes al cuadro y al detalle: Pagado (E2, solo con «Mostrar pagados»), Vencido, un mes por columna, Más adelante y Total. */
+function columnasCifras<T>(meses: readonly Mes[], conPagados: boolean, celdas: (f: T) => CeldasPorMes | null, pie?: CeldasPorMes): Columna<T>[] {
+  const cols: Columna<T>[] = clavesColumnas(meses, conPagados).map((clave) => ({
     clave,
     titulo: tituloColumna(clave),
     encabezado: encabezadoColumna(clave),
@@ -61,10 +63,10 @@ function columnasCifras<T>(meses: readonly Mes[], celdas: (f: T) => CeldasPorMes
 }
 
 /** El cuadro «Por mes» de una moneda (PC): una fila por tipo y la fila «Total», con encabezado y primera columna fijos. */
-export function CuadroPorMes({ bloque, meses }: { bloque: BloqueMonedaHojaPagos; meses: readonly Mes[] }) {
+export function CuadroPorMes({ bloque, meses, conPagados = false }: { bloque: BloqueMonedaHojaPagos; meses: readonly Mes[]; conPagados?: boolean }) {
   const columnas: Columna<FilaTipoHojaPagos>[] = [
     { clave: "tipo", titulo: "Tipo", fija: true, render: (f) => <span className="font-medium">{ETIQUETA_TIPO_PAGO[f.tipo]}</span>, pie: "Total" },
-    ...columnasCifras<FilaTipoHojaPagos>(meses, (f) => f, bloque.total),
+    ...columnasCifras<FilaTipoHojaPagos>(meses, conPagados, (f) => f, bloque.total),
   ];
   return <DataTable etiqueta={`Pagos por mes en ${bloque.moneda}`} encabezadoFijo columnas={columnas} filas={bloque.filas} claveFila={(f) => f.tipo} />;
 }
@@ -127,7 +129,8 @@ export function AccionesParte({ p, acciones, ocupado }: { p: PagoHojaApi; accion
  * El detalle por proveedor (PC), con las mismas columnas que el cuadro: cada proveedor se despliega en sus compras («C-000202 · OC 4601»,
  * «C-000203 · OC —»…, con «Registrada por») y cada compra en sus partes (tipo, parte, fecha, monto en su columna, avisos y, en «Total», fija a
  * la derecha, el monto con [Marcar pagado]).
- * Una parte marcada en la visita queda como «Pagado el …» (sin sumar) hasta recargar.
+ * Una parte marcada en la visita queda como «Pagado el …» (sin sumar) hasta recargar. Con «Mostrar pagados» (E2), lo pagado va en su columna,
+ * con su fecha y quién lo marcó.
  */
 export function DetallePorProveedor({
   bloque,
@@ -135,12 +138,15 @@ export function DetallePorProveedor({
   meses,
   hoy,
   acciones,
+  conPagados = false,
 }: {
   bloque: BloqueMonedaHojaPagos;
   proveedores: readonly ProveedorHojaAgregado[];
   meses: readonly Mes[];
   hoy: string;
   acciones: AccionesParteHoja;
+  /** E2: con «Mostrar pagados», la columna «Pagado» a la izquierda de «Vencido». */
+  conPagados?: boolean;
 }) {
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set());
   const alternar = (k: string) =>
@@ -154,7 +160,7 @@ export function DetallePorProveedor({
   const filas = filasDetalle(proveedores, abiertos);
 
   const celdas = (f: FilaDetalle): CeldasPorMes | null => (f.tipo === "proveedor" ? f.pr.celdas : f.tipo === "compra" ? f.c.celdas : null);
-  const cifras = columnasCifras<FilaDetalle>(meses, celdas).map((col) =>
+  const cifras = columnasCifras<FilaDetalle>(meses, conPagados, celdas).map((col) =>
     col.clave === "total"
       ? {
           ...col,
@@ -163,7 +169,8 @@ export function DetallePorProveedor({
           render: (f: FilaDetalle) =>
             f.tipo === "parte" ? (
               <span className="inline-flex flex-col items-end gap-1">
-                <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave="total" />
+                {/* Una ya pagada no suma en «Total»: con la columna «Pagado» a la vista, aquí solo va su botón. */}
+                {!(conPagados && f.p.pagado) && <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave="total" />}
                 <AccionesParte p={f.p} acciones={acciones} />
               </span>
             ) : (
@@ -174,7 +181,7 @@ export function DetallePorProveedor({
           ...col,
           render: (f: FilaDetalle) => {
             if (f.tipo !== "parte") return col.render(f);
-            return columnaDeParte(f.p, hoy, meses) === col.clave ? <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave={col.clave as ClaveColumnaPagos} /> : null;
+            return columnaDeParte(f.p, hoy, meses, conPagados) === col.clave ? <MontoParte p={f.p} moneda={bloque.moneda} hoy={hoy} clave={col.clave as ClaveColumnaPagos} /> : null;
           },
         },
   );
@@ -211,10 +218,12 @@ export function DetallePorProveedor({
             </span>
           );
         const avisos = textoAvisosParte(f.p.avisos);
+        const quien = textoQuienMarco(f.p);
         return (
           <span className="block pl-10 text-sm" data-parte-hoja={f.p.id}>
             <span className="block font-medium">{rotuloParteHoja(f.p)}</span>
             <span className="block text-xs text-tinta-suave">Fecha probable {fechaPantalla(f.p.fecha)}</span>
+            {quien && <span className="block text-xs text-tinta-suave">{quien}</span>}
             {f.p.nota && <span className="block text-xs text-tinta-suave">{f.p.nota}</span>}
             {avisos !== "" && <span className="block text-xs text-tinta">{avisos}</span>}
           </span>
@@ -257,6 +266,14 @@ export function DetallePorProveedor({
 function MontoParte({ p, moneda, hoy, clave }: { p: PagoHojaApi; moneda: string; hoy: string; clave: ClaveColumnaPagos | "total" }) {
   if (p.pagado) {
     const e = estadoParteHoja(p, hoy);
+    if (clave === "pagado")
+      return (
+        <span className="inline-flex flex-col items-end gap-0.5">
+          <span className="num whitespace-nowrap text-tinta-suave">{montoTexto(p.monto)}</span>
+          <MontoOriginal p={p} />
+          <Badge tono="exito">{e.texto}</Badge>
+        </span>
+      );
     return (
       <span className="inline-flex flex-col items-end gap-0.5">
         <Badge tono="exito">{e.texto}</Badge>
@@ -266,10 +283,16 @@ function MontoParte({ p, moneda, hoy, clave }: { p: PagoHojaApi; moneda: string;
       </span>
     );
   }
-  if (p.compra.firme) return <span className="num whitespace-nowrap">{montoTexto(p.monto)}</span>;
   return (
-    <span data-color-mes={colorDeColumna(clave)} data-sin-oc-emitida="" className="num whitespace-nowrap rounded bg-mes-claro px-1 text-tinta">
-      {montoTexto(p.monto)} <span className="text-xs">sin OC emitida</span>
+    <span className="inline-flex flex-col items-end gap-0.5">
+      {p.compra.firme ? (
+        <span className="num whitespace-nowrap">{montoTexto(p.monto)}</span>
+      ) : (
+        <span data-color-mes={colorDeColumna(clave)} data-sin-oc-emitida="" className="num whitespace-nowrap rounded bg-mes-claro px-1 text-tinta">
+          {montoTexto(p.monto)} <span className="text-xs">sin OC emitida</span>
+        </span>
+      )}
+      <MontoOriginal p={p} />
     </span>
   );
 }

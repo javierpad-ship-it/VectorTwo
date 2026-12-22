@@ -59,6 +59,14 @@ import { reiniciarCaches } from "@/lib/flujo/cache";
 import { reiniciarCacheCatalogo } from "@/lib/compras/servicio";
 import type { ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { filasImportacionEjemplo } from "./compras.fixture";
+import * as XLSX from "xlsx";
+import { construirHojaLibro } from "@/app/(app)/planificacion/proyeccion/descarga-libro";
+import { cuerpoImportarCompras, leerArchivoCompras } from "@/components/compras/leer-archivo-compras";
+import { CAMPOS_COMPRAS } from "@/components/compras/plantilla-compras";
+import { textoResumenPagos } from "@/components/compras/vista-pagos-importacion";
+import { detectarMapeo } from "@/components/importador/mapeo";
+import { ENCABEZADOS_PAGOS_ARCHIVO } from "@/lib/compras/hoja-pagos-archivo";
+import { hojaSinFormaExcel } from "@/lib/compras/pagos-excel";
 
 /**
  * Ficha 08p, R-19 (E1): el importador crea las compras sin forma de pago y el reporte las lista en `sin_forma_de_pago` para pedirla; una
@@ -194,6 +202,7 @@ describe("Caso principal · archivo SOLO con la hoja PAGOS", () => {
           proveedor: TALLER,
           referencia: "TL-1",
           compra: { id: compraPorNumero("C-000201").id, numero: "C-000201" },
+          moneda: "PEN",
           filas: [1, 2],
           resultado: "pagos_completados",
           forma_pago: { modalidad: "adelanto_credito", partes: { adelanto: 1, contado: 0, credito: 1 }, con_igv: true, total: 1180, valor_para_pagar: 1180, cuadre: "cuadra" },
@@ -469,5 +478,47 @@ describe("Carreras y fallos al aplicar (la base manda)", () => {
     expect(codigos(rep)).toEqual([[1, "pago_no_aplicado"]]);
     expect(rep.pagos?.avisos[0].texto).toContain("La compra no se aplicó");
     expect(tablaDe("compra_pagos")).toEqual([]);
+  });
+});
+
+describe("De punta a punta: del Excel de «Pagos comprometidos» a la forma de pago guardada", () => {
+  it("se copia PROVEEDOR y REFERENCIA de SIN_FORMA_DE_PAGO, se sube un Excel solo con PAGOS y las compras quedan completas, con lo ya pagado", async () => {
+    // Un proveedor cuyo nombre Excel leería como una fórmula: la neutralización no puede romper la clave.
+    tablaDe("proveedores").find((p) => p.nombre === TALLER)!.nombre = "=Taller Lima Centro";
+    entrarComo("a");
+    await importar([fila("=Taller Lima Centro", "-TL/1", "1", "100", { costo_unitario: "10" }), fila("Proveedor Norte", "N-1", "1", "50", { costo_unitario: "20" })], { carga_inicial: true, motivo: "Carga inicial de prueba" });
+
+    // 1. La hoja que descarga la persona, escrita y leída de vuelta como Excel.
+    const falta = (numero: string, proveedor: string, referencia: string) => ({ compra_id: numero, numero, numero_oc: null, etapa: "oc_emitida" as const, firme: true, proveedor, referencia, referencia_repetida: false, moneda: "PEN" as const, valor_para_pagar: 1000, mia: true });
+    const descarga = hojaSinFormaExcel([falta("C-000201", "=Taller Lima Centro", "-TL/1"), falta("C-000202", "Proveedor Norte", "N-1")], { hoy: "2026-10-15", mias: false, moneda: null });
+    const ida = XLSX.read(XLSX.write({ SheetNames: ["S"], Sheets: { S: construirHojaLibro(XLSX, descarga) } }, { bookType: "xlsx", type: "array" }), { type: "array" }).Sheets.S;
+    const claves = [3, 4].map((r) => [String(ida[`A${r}`].v), String(ida[`B${r}`].v)]);
+    expect(claves).toEqual([["'=Taller Lima Centro", "'-TL/1"], ["Proveedor Norte", "N-1"]]);
+
+    // 2. Pegadas en la hoja PAGOS, con fechas y montos de Excel. La última fila trae un monto que no se entiende.
+    const fecha = (iso: string) => ({ t: "n", v: Date.parse(`${iso}T00:00:00Z`) / 86_400_000 + 25_569, z: "dd/mm/yyyy" });
+    const monto = (v: number) => ({ t: "n", v, z: '"S/" #,##0.00' });
+    const hoja = XLSX.utils.aoa_to_sheet([
+      [...ENCABEZADOS_PAGOS_ARCHIVO],
+      [...claves[0], "NO", "ADELANTO", fecha("2026-09-20"), monto(300), "", fecha("2026-09-21")],
+      [...claves[0], "", "CREDITO", fecha("2027-01-31"), monto(700), "", null],
+      [...claves[1], "NO", "CONTADO", fecha("2026-12-15"), "S/ 1,000", "", null],
+    ] as unknown[][]);
+    const archivo = new File([XLSX.write({ SheetNames: ["PAGOS"], Sheets: { PAGOS: hoja } }, { bookType: "xlsx", type: "array" }) as ArrayBuffer], "completar.xlsx");
+    const leido = await leerArchivoCompras(archivo);
+    const cuerpo = (modo: "previsualizar" | "aplicar") => cuerpoImportarCompras({ modo, archivo: leido, mapeo: detectarMapeo(leido.columnas, CAMPOS_COMPRAS), cargaInicial: false, motivo: "" });
+
+    // 3. Lo que envía la pantalla, contra la ruta de verdad.
+    entrarComo("pl");
+    const previa = await previsualizar(cuerpo("previsualizar") as unknown as Record<string, unknown>);
+    expect(resultados(previa)).toEqual(["pagos_completados", "pagos_omitidos"]);
+    // La fila del aviso es la de Excel.
+    expect(codigos(previa)).toEqual([[4, "pago_invalido"]]);
+    expect(textoResumenPagos(previa.pagos!, false)).toBe("Se completará la forma de pago de 1 compra. Entran 2 partes de pago: 1 ya pagada y 1 por pagar.");
+    const r = await enviarImportar(cuerpo("aplicar") as unknown as Record<string, unknown>);
+    expect(r.status).toBe(200);
+    expect(partesDe("C-000201").map((p) => [p.tipo, p.fecha, p.monto, p.pagado_el])).toEqual([["adelanto", "2026-09-20", 300, "2026-09-21"], ["credito", "2027-01-31", 700, null]]);
+    expect(partesDe("C-000202")).toEqual([]);
+    expect(eventosPagos("C-000201").map((e) => e.motivo)).toEqual(["Importado de completar.xlsx"]);
   });
 });

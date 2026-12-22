@@ -1,7 +1,8 @@
 import type { ArbolRespuesta } from "@/lib/arbol/tipos-api";
 import type { OpcionesAgrupadoresApi } from "@/lib/compras/agrupadores/tipos-api";
 import { COLUMNAS_COMPRAS_AGRUPADOR } from "@/lib/compras/agrupadores/tipos";
-import { MAX_NOMBRE_PROVEEDOR, MAX_NOTA_LINEA, MAX_REFERENCIA } from "@/lib/compras/tipos";
+import { COLUMNAS_PAGOS_ARCHIVO, ENCABEZADOS_PAGOS_ARCHIVO, FILAS_EJEMPLO_PAGOS, HOJA_PAGOS_ARCHIVO, type CampoPagoArchivo } from "@/lib/compras/hoja-pagos-archivo";
+import { MAX_NOMBRE_PROVEEDOR, MAX_NOTA_LINEA, MAX_NOTA_PAGO, MAX_REFERENCIA } from "@/lib/compras/tipos";
 import type { MarcaFila } from "@/lib/marcas/tipos-api";
 import { celdaSegura } from "@/lib/mesa/excel";
 import type { Hoja } from "@/lib/proyeccion/excel";
@@ -9,7 +10,7 @@ import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import type { TiendaFila } from "@/lib/tiendas/tipos-api";
 import type { CampoImportador } from "@/components/importador/tipos";
 import type { CampoCompra } from "./use-importar-compras";
-import { lineasGuiaImportar, SECCION_GUIA_PLANTILLA } from "./guia-importar";
+import { ENCABEZADO_MODALIDADES_GUIA, FILAS_MODALIDADES_GUIA, lineasGuiaImportar, lineasGuiaPagos, SECCION_GUIA_PAGOS, SECCION_GUIA_PLANTILLA } from "./guia-importar";
 import { marcaAdmiteLote, textoCuandoCuentanEnFrase } from "./vista-captura";
 
 /**
@@ -117,6 +118,39 @@ export function celdasTextoPlantilla(utils: Pick<typeof import("xlsx").utils, "e
   hoja["!ref"] = utils.encode_range(rango);
 }
 
+// ─── Hoja PAGOS (08p E2, §4.4) ───
+
+/** La hoja `PAGOS`: la cabecera y dos filas de ejemplo (30 % de adelanto y el saldo a crédito de la compra de ejemplo). `MONTO` es un número. */
+export function plantillaPagos(): Hoja {
+  return [[...ENCABEZADOS_PAGOS_ARCHIVO], ...FILAS_EJEMPLO_PAGOS.map((f) => COLUMNAS_PAGOS_ARCHIVO.map(({ campo }) => (campo === "monto" ? Number(f.monto) : f[campo])))];
+}
+
+/** El formato de cada columna de `PAGOS`: fechas que Excel muestra como fecha, `MONTO` con dos decimales y las claves como texto. */
+export const FORMATO_COLUMNA_PAGOS: Partial<Record<CampoPagoArchivo, string>> = { proveedor: "@", referencia: "@", fecha: "yyyy-mm-dd", pagado_el: "yyyy-mm-dd", monto: "#,##0.00" };
+
+/** `aaaa-mm-dd` a la serie de Excel (sin zona horaria). */
+const isoASerie = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000 + 25_569;
+
+/**
+ * Da formato a la hoja `PAGOS` ya construida, en la fila de ejemplo y en `filas` filas vacías creadas de antemano: así Excel guarda como fecha lo
+ * que se escribe en FECHA y PAGADO_EL, no convierte la referencia «3-14» en una fecha y muestra el monto con dos decimales.
+ */
+export function celdasPlantillaPagos(utils: Pick<typeof import("xlsx").utils, "encode_cell" | "encode_range">, hoja: HojaSheetJs, filas: number = FILAS_TEXTO_PLANTILLA): void {
+  COLUMNAS_PAGOS_ARCHIVO.forEach(({ campo }, c) => {
+    const z = FORMATO_COLUMNA_PAGOS[campo];
+    if (z === undefined) return;
+    for (let r = 1; r <= filas; r++) {
+      const ref = utils.encode_cell({ r, c });
+      const actual = hoja[ref] as CeldaHoja | undefined;
+      const vacia = actual === undefined || actual.v === "" || actual.v === undefined || actual.v === null;
+      if (z === "@") hoja[ref] = { t: "s", v: vacia ? "" : String(actual.v), z };
+      else if (vacia) hoja[ref] = { t: "z", v: undefined, z };
+      else hoja[ref] = { t: "n", v: campo === "monto" ? actual.v : isoASerie(String(actual.v)), z };
+    }
+  });
+  hoja["!ref"] = utils.encode_range({ s: { r: 0, c: 0 }, e: { r: filas, c: COLUMNAS_PAGOS_ARCHIVO.length - 1 } });
+}
+
 // ─── Catálogos de la plantilla ───
 
 /** Lo que la plantilla lee para sus hojas de valores válidos. Cada uno, `null` si no se pudo leer. */
@@ -164,7 +198,7 @@ export async function leerCatalogoPlantilla(lectores: LectoresPlantilla): Promis
 
 /** El aviso en pantalla tras descargar sin algunos catálogos. */
 export const textoPlantillaIncompleta = (faltan: readonly ClaveCatalogoPlantilla[]): string =>
-  `La plantilla se descargó sin estos catálogos, que no se pudieron leer: ${faltan.map((c) => ETIQUETA_CATALOGO_PLANTILLA[c]).join("; ")}. La hoja COMPRAS y las instrucciones vienen completas; vuelve a descargarla más tarde para tener los valores válidos.`;
+  `La plantilla se descargó sin estos catálogos, que no se pudieron leer: ${faltan.map((c) => ETIQUETA_CATALOGO_PLANTILLA[c]).join("; ")}. Las hojas COMPRAS y PAGOS y las instrucciones vienen completas; vuelve a descargarla más tarde para tener los valores válidos.`;
 
 const porNombre = (a: string, b: string) => a.localeCompare(b, "es");
 const si = (v: boolean) => (v ? "Sí" : "No");
@@ -323,6 +357,25 @@ export function filasColumnasInstrucciones(cargaInicial: boolean): Hoja {
   });
 }
 
+const DETALLE_COLUMNA_PAGOS: Record<CampoPagoArchivo, { obligatoria: string; que: string; formato: string }> = {
+  proveedor: { obligatoria: "Obligatoria", que: "El proveedor de la compra, igual que en COMPRAS (o en la hoja SIN_FORMA_DE_PAGO del Excel de Pagos comprometidos).", formato: "Texto. Valores en la hoja PROVEEDORES" },
+  referencia: { obligatoria: "Obligatoria", que: "La referencia de la compra. Con PROVEEDOR dice de qué compra es este pago.", formato: `Texto (hasta ${MAX_REFERENCIA} caracteres)` },
+  con_igv: { obligatoria: "Opcional", que: "Si los montos de la compra incluyen el IGV. Basta en una fila de la compra. Vacío: SI en soles y NO en dólares.", formato: "SI o NO" },
+  tipo: { obligatoria: "Obligatoria", que: "Qué parte es. Una compra no mezcla CONTADO con CREDITO.", formato: "ADELANTO, CONTADO o CREDITO" },
+  fecha: { obligatoria: "Obligatoria", que: "El día probable de pago.", formato: "Fecha (día/mes/año o aaaa-mm-dd)" },
+  monto: { obligatoria: "Obligatoria", que: "Lo que se gira en esta parte, en la moneda de la compra. Las partes deberían sumar el valor de la compra; si no, entra igual y se avisa.", formato: "Número mayor que cero, hasta 2 decimales" },
+  nota: { obligatoria: "Opcional", que: "Nota de la parte.", formato: `Texto (hasta ${MAX_NOTA_PAGO} caracteres)` },
+  pagado_el: { obligatoria: "Opcional", que: "Solo si esta parte ya se pagó: el día en que se pagó. Lo usan el administrador, el planner y el gerente de compras, en compras con la OC emitida.", formato: "Fecha, no futura" },
+};
+
+/** Una fila por columna de la hoja PAGOS, con el ejemplo de la plantilla. */
+export function filasColumnasPagos(): Hoja {
+  return COLUMNAS_PAGOS_ARCHIVO.map(({ campo, columna }) => {
+    const d = DETALLE_COLUMNA_PAGOS[campo];
+    return [columna, d.obligatoria, d.que, d.formato, campo === "nota" ? "" : campo === "pagado_el" ? "2026-11-16" : FILAS_EJEMPLO_PAGOS[0][campo]];
+  });
+}
+
 /** Las líneas de «Cómo funciona» de INSTRUCCIONES (con los textos de la pantalla del importador). */
 export function comoFuncionaPlantilla(cargaInicial: boolean, hojasCatalogo: readonly string[]): string[] {
   const lineas = [
@@ -345,19 +398,32 @@ const unirHojas = (hojas: readonly string[]): string => (hojas.length === 1 ? ho
 
 /**
  * `INSTRUCCIONES`: cómo llenar el archivo (08n §4.1: el mismo texto del plegable de la pantalla, `guia-importar.ts`), cómo funciona, el aviso
- * de catálogos que no se pudieron leer (si los hay) y una fila por columna de COMPRAS.
+ * de catálogos que no se pudieron leer (si los hay), la forma de pago (08p E2: la guía, las cinco modalidades y las columnas de PAGOS) y una fila por
+ * columna de COMPRAS.
  */
 export function hojaInstrucciones(cargaInicial: boolean, hojasCatalogo: readonly string[], faltan: readonly ClaveCatalogoPlantilla[]): Hoja {
   const hoja: Hoja = [[SECCION_GUIA_PLANTILLA], ...lineasGuiaImportar().map((t) => [t]), [], ["CÓMO FUNCIONA"], ...comoFuncionaPlantilla(cargaInicial, hojasCatalogo).map((t) => [t])];
   if (faltan.length > 0) {
     hoja.push([], [`AVISO: al descargar no se pudieron leer ${faltan.map((c) => ETIQUETA_CATALOGO_PLANTILLA[c]).join("; ")}. Esas hojas no vienen: vuelve a descargar la plantilla más tarde o consulta los valores en la app.`]);
   }
+  // 08p E2: la forma de pago antes de la tabla de columnas de COMPRAS, que cierra la hoja.
+  hoja.push(
+    [],
+    [SECCION_GUIA_PAGOS],
+    ...lineasGuiaPagos().map((t) => [t]),
+    [],
+    [...ENCABEZADO_MODALIDADES_GUIA],
+    ...FILAS_MODALIDADES_GUIA.map((f) => [...f]),
+    [],
+    ["COLUMNA DE PAGOS", "OBLIGATORIA", "QUÉ PONER", "FORMATO", "EJEMPLO"],
+    ...filasColumnasPagos(),
+  );
   hoja.push([], ["COLUMNA", "OBLIGATORIA", "QUÉ PONER", "FORMATO", "EJEMPLO"], ...filasColumnasInstrucciones(cargaInicial));
   return hoja;
 }
 
 /**
- * El libro de la plantilla, en orden: `COMPRAS` (la cabecera y la fila de ejemplo de `plantillaCompras`), `INSTRUCCIONES` y las hojas de
+ * El libro de la plantilla, en orden: `COMPRAS` (la cabecera y la fila de ejemplo de `plantillaCompras`), `PAGOS` (08p E2), `INSTRUCCIONES` y las hojas de
  * los catálogos que se pudieron leer. `faltan`: los catálogos sin hoja (no se leyeron o no se pudieron armar). Nunca lanza por un catálogo.
  */
 export function libroPlantillaCompras({ cargaInicial, catalogo }: { cargaInicial: boolean; catalogo: CatalogoPlantilla }): { hojas: Record<string, Hoja>; faltan: ClaveCatalogoPlantilla[] } {
@@ -382,7 +448,7 @@ export function libroPlantillaCompras({ cargaInicial, catalogo }: { cargaInicial
   armar("agrupadores", hojasAgrupadores);
   const { columnas, fila } = plantillaCompras(cargaInicial);
   return {
-    hojas: { COMPRAS: [columnas, fila], INSTRUCCIONES: hojaInstrucciones(cargaInicial, Object.keys(catalogos), faltan), ...catalogos },
+    hojas: { COMPRAS: [columnas, fila], [HOJA_PAGOS_ARCHIVO]: plantillaPagos(), INSTRUCCIONES: hojaInstrucciones(cargaInicial, Object.keys(catalogos), faltan), ...catalogos },
     faltan,
   };
 }

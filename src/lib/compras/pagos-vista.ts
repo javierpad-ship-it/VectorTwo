@@ -1,11 +1,13 @@
 import { ETIQUETA_ETAPA } from "./etapas";
-import { esTipoPago, fechaPagoCorta, montoTexto, simboloMoneda } from "./pagos";
+import { esTipoPago, fechaPagoCorta, montoTexto, redondear2, simboloMoneda } from "./pagos";
 import {
   agregarHojaPagos,
+  celdaVacia,
   columnaDePago,
   compararMonedas,
   filtrarPagosHoja,
   FILTROS_HOJA_PAGOS_DEFECTO,
+  sumarCentavos,
   type BloqueMonedaHojaPagos,
   type CeldaHojaPagos,
   type CeldasPorMes,
@@ -38,7 +40,14 @@ export type ParametrosHojaPagos = {
   /** «Incluir intercompany»: en la URL solo apagado (`intercompany=0`). */
   incluirIntercompany: boolean;
   ventana: VentanaHojaPagos;
+  /** E2: «Todo en soles (referencial)» (`moneda=soles`, en lugar de una moneda). Sin tipo de cambio vigente no tiene efecto. */
+  enSoles: boolean;
+  /** E2: «Mostrar pagados» (`pagados=1`). */
+  pagados: boolean;
 };
+
+/** El valor de `moneda` en la URL y en el selector para «Todo en soles (referencial)». */
+export const MONEDA_EN_SOLES = "soles";
 
 export const PARAMETROS_HOJA_PAGOS_VACIOS: ParametrosHojaPagos = {
   q: "",
@@ -48,6 +57,8 @@ export const PARAMETROS_HOJA_PAGOS_VACIOS: ParametrosHojaPagos = {
   mio: null,
   incluirIntercompany: true,
   ventana: VENTANA_HOJA_PAGOS_DEFECTO,
+  enSoles: false,
+  pagados: false,
 };
 
 export function leerParametrosHojaPagos(get: (clave: string) => string | null): ParametrosHojaPagos {
@@ -64,6 +75,8 @@ export function leerParametrosHojaPagos(get: (clave: string) => string | null): 
     mio: mio === "1" ? true : mio === "0" ? false : null,
     incluirIntercompany: get("intercompany") !== "0",
     ventana: (VENTANAS_HOJA_PAGOS as readonly number[]).includes(ventana) ? (ventana as VentanaHojaPagos) : VENTANA_HOJA_PAGOS_DEFECTO,
+    enSoles: moneda === MONEDA_EN_SOLES,
+    pagados: get("pagados") === "1",
   };
 }
 
@@ -72,11 +85,13 @@ export function consultaHojaPagos(p: ParametrosHojaPagos): string {
   const q = new URLSearchParams();
   if (p.mio !== null) q.set("mio", p.mio ? "1" : "0");
   if (p.q.trim() !== "") q.set("q", p.q);
-  if (p.moneda) q.set("moneda", p.moneda);
+  if (p.enSoles) q.set("moneda", MONEDA_EN_SOLES);
+  else if (p.moneda) q.set("moneda", p.moneda);
   if (p.tipos.length > 0) q.set("tipo", p.tipos.join(","));
   if (!p.incluirSinOc) q.set("sin_oc", "0");
   if (!p.incluirIntercompany) q.set("intercompany", "0");
   if (p.ventana !== VENTANA_HOJA_PAGOS_DEFECTO) q.set("ventana", String(p.ventana));
+  if (p.pagados) q.set("pagados", "1");
   return q.toString();
 }
 
@@ -84,7 +99,7 @@ export function consultaHojaPagos(p: ParametrosHojaPagos): string {
 export const filtrosDeParametros = (p: ParametrosHojaPagos, mias: boolean): FiltrosHojaPagos => ({
   ...FILTROS_HOJA_PAGOS_DEFECTO,
   q: p.q,
-  moneda: p.moneda,
+  moneda: p.enSoles ? null : p.moneda,
   tipos: p.tipos,
   incluir_sin_oc: p.incluirSinOc,
   mias,
@@ -94,7 +109,7 @@ export const filtrosDeParametros = (p: ParametrosHojaPagos, mias: boolean): Filt
 
 /** «Quitar filtros» se habilita con algún filtro aparte de la búsqueda y del alcance (que «Quitar filtros» conserva, §4.5). */
 export const hayFiltrosHojaPagos = (p: ParametrosHojaPagos): boolean =>
-  p.moneda !== null || p.tipos.length > 0 || !p.incluirSinOc || !p.incluirIntercompany || p.ventana !== VENTANA_HOJA_PAGOS_DEFECTO;
+  p.moneda !== null || p.enSoles || p.pagados || p.tipos.length > 0 || !p.incluirSinOc || !p.incluirIntercompany || p.ventana !== VENTANA_HOJA_PAGOS_DEFECTO;
 
 /** «Quitar filtros»: conserva la búsqueda y el alcance. */
 export const quitarFiltrosHojaPagos = (p: ParametrosHojaPagos): ParametrosHojaPagos => ({ ...PARAMETROS_HOJA_PAGOS_VACIOS, q: p.q, mio: p.mio });
@@ -119,6 +134,32 @@ export function hojaConMarcadas(hoja: HojaPagosApi, marcadas: PartesMarcadas): H
  * Desmarcada, vuelve con los avisos de la lectura (que se hizo con la parte sin pagar).
  */
 export const parteActualizada = (p: PagoHojaApi, nueva: PagoApi): PagoHojaApi => ({ ...p, ...nueva, avisos: nueva.pagado ? [] : p.avisos });
+
+// ─── E2: «Todo en soles (referencial)» ───
+
+/** El tipo de cambio de la hoja (`tc_usd`): S/ por US$ y la versión de Parámetros teóricos de la que sale. */
+export type TcUsd = NonNullable<HojaPagosApi["tc_usd"]>;
+
+/** Una parte convertida lleva lo que de verdad se gira: su moneda y su monto. */
+type ParteConvertida = PagoHojaApi & { original?: { moneda: Moneda; monto: number } };
+export const montoOriginal = (p: PagoHojaApi): { moneda: Moneda; monto: number } | null => (p as ParteConvertida).original ?? null;
+
+/** La hoja con cada parte en dólares convertida a soles (redondeada a centavos): así queda un solo bloque. Las partes en soles no cambian. */
+export function hojaEnSoles(hoja: HojaPagosApi, tc: Pick<TcUsd, "valor">): HojaPagosApi {
+  return {
+    ...hoja,
+    pagos: hoja.pagos.map((p): ParteConvertida =>
+      p.compra.moneda === "USD" ? { ...p, monto: redondear2(p.monto * tc.valor), original: { moneda: "USD", monto: p.monto }, compra: { ...p.compra, moneda: "PEN" } } : p,
+    ),
+  };
+}
+
+export const TITULO_EN_SOLES = "Todo en soles (referencial)";
+/** «al TC teórico S/ 3.50 por US$ (versión 4), referencial» (§4.5). */
+export const textoTc = (tc: TcUsd): string => `al TC teórico S/ ${tc.valor.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} por US$ (versión ${tc.version}), referencial`;
+
+/** La parte tal como está en la compra (moneda y monto reales): marcar y desmarcar mandan ESA, nunca la convertida. */
+export const parteOriginal = (hoja: HojaPagosApi, marcadas: PartesMarcadas, id: string): PagoHojaApi | null => hojaConMarcadas(hoja, marcadas).pagos.find((p) => p.id === id) ?? null;
 
 // ─── Textos de celdas y KPIs ───
 
@@ -162,7 +203,7 @@ export const AYUDAS_KPI_PAGOS: Record<keyof typeof TITULOS_KPI_PAGOS, string> = 
 
 // ─── Columnas ───
 
-export type ClaveColumnaPagos = "vencido" | "mas_adelante" | Mes;
+export type ClaveColumnaPagos = "pagado" | "vencido" | "mas_adelante" | Mes;
 
 /** `2026-12` → `dic-26`. */
 export function mesCortoPago(mes: Mes): string {
@@ -172,15 +213,22 @@ export function mesCortoPago(mes: Mes): string {
 
 /** La celda de una columna. */
 export function celdaDeColumna(c: CeldasPorMes, clave: ClaveColumnaPagos, meses: readonly Mes[]): CeldaHojaPagos {
+  if (clave === "pagado") return c.pagado ?? cero();
   if (clave === "vencido") return c.vencido;
   if (clave === "mas_adelante") return c.mas_adelante;
   return c.meses[meses.indexOf(clave)];
 }
 
-export const tituloColumna = (clave: ClaveColumnaPagos): string => (clave === "vencido" ? "Vencido" : clave === "mas_adelante" ? "Más adelante" : mesCortoPago(clave));
+export const TITULO_PAGADOS = "Pagado (últimos 12 meses)";
 
-/** La columna donde cae una parte (también una ya pagada en esta visita: la de su fecha probable). */
-export function columnaDeParte(p: Pick<PagoApi, "fecha">, hoy: string, meses: readonly Mes[]): ClaveColumnaPagos {
+export const tituloColumna = (clave: ClaveColumnaPagos): string => (clave === "pagado" ? TITULO_PAGADOS : clave === "vencido" ? "Vencido" : clave === "mas_adelante" ? "Más adelante" : mesCortoPago(clave));
+
+/** Las columnas de cifras: «Pagado» (E2, solo con «Mostrar pagados»), Vencido, un mes por columna y Más adelante. */
+export const clavesColumnas = (meses: readonly Mes[], conPagados = false): ClaveColumnaPagos[] => [...(conPagados ? (["pagado"] as const) : []), "vencido", ...meses, "mas_adelante"];
+
+/** La columna donde cae una parte: una pagada, en «Pagado» si se muestra; si no (marcada en esta visita), en la de su fecha probable. */
+export function columnaDeParte(p: Pick<PagoApi, "fecha"> & { pagado?: PagoApi["pagado"] }, hoy: string, meses: readonly Mes[], conPagados = false): ClaveColumnaPagos {
+  if (conPagados && p.pagado) return "pagado";
   const c = columnaDePago({ fecha: p.fecha, pagado: null }, hoy, meses);
   if (c === "vencido" || c === "mas_adelante") return c;
   return meses[c ?? 0];
@@ -189,8 +237,9 @@ export function columnaDeParte(p: Pick<PagoApi, "fecha">, hoy: string, meses: re
 // ─── Compras y partes ───
 
 /** «C-000202 · OC 4601», «C-000203 · OC —» o «C-000201 · sin OC emitida · negociación» (M4: «OC —» si no tiene número). */
-export function rotuloCompraHoja(c: Pick<PagoHojaApi["compra"], "numero" | "numero_oc" | "firme" | "etapa">): string {
+export function rotuloCompraHoja(c: Pick<PagoHojaApi["compra"], "numero" | "numero_oc" | "firme" | "etapa"> & { cancelada?: boolean }): string {
   const oc = `OC ${c.numero_oc ?? "—"}`;
+  if (c.cancelada) return `${c.numero} · ${oc} · Compra cancelada`;
   if (c.firme) return `${c.numero} · ${oc}`;
   return `${c.numero}${c.numero_oc ? ` · ${oc}` : ""} · sin OC emitida · ${ETIQUETA_ETAPA[c.etapa].toLocaleLowerCase("es")}`;
 }
@@ -222,27 +271,26 @@ export function estadoParteHoja(p: Pick<PagoApi, "pagado" | "fecha">, hoy: strin
   return { texto: "Por pagar", tono: "neutro" };
 }
 
+/** «Marcó Ana Planner» (quien marcó la parte como pagada); `null` si no se sabe. */
+export const textoQuienMarco = (p: Pick<PagoApi, "pagado">): string | null => (p.pagado?.por_nombre ? `Marcó ${p.pagado.por_nombre}` : null);
+
 // ─── Detalle con las partes marcadas en la visita ───
 
+/** Suma una parte pagada a la celda «Pagado» (nunca es «sin OC emitida»: ya se pagó). */
+function sumarPagado(celdas: CeldasPorMes, p: PagoHojaApi): void {
+  const c = celdas.pagado ?? cero();
+  celdas.pagado = { ...c, total: sumarCentavos(c.total, p.monto), partes: c.partes + 1 };
+}
+
 /**
- * El detalle proveedor › compra › parte de un bloque, con las partes pagadas EN ESTA VISITA de vuelta en su compra (como «Pagado el …», sin
- * sumar): siguen a la vista hasta recargar, con [Desmarcar] si se puede. Una compra (o un proveedor) que quedó sin nada por pagar aparece con
- * sus celdas en cero. Las partes que no pasan los filtros (sin contar el «pagado») no vuelven.
+ * El detalle proveedor › compra › parte de un bloque, con las partes pagadas que toca mostrar de vuelta en su compra (las marcadas EN ESTA
+ * VISITA y, con «Mostrar pagados», las de los últimos 12 meses), sin sumar en lo comprometido. Una compra (o un proveedor) sin nada por pagar
+ * aparece con sus celdas en cero. `conCelda` (E2): suma además la celda «Pagado» de cada proveedor y cada compra.
  */
-export function detalleConMarcadas(
-  bloque: BloqueMonedaHojaPagos,
-  hoja: HojaPagosApi,
-  marcadas: PartesMarcadas,
-  filtros: FiltrosHojaPagos,
-  meses: readonly Mes[],
-): ProveedorHojaAgregado[] {
-  const pagadas = filtrarPagosHojaSinPagado(
-    hoja.pagos.filter((p) => marcadas.get(p.id)?.pagado && p.compra.moneda === bloque.moneda),
-    filtros,
-  );
+function detalleConPagadas(bloque: BloqueMonedaHojaPagos, pagadas: readonly PagoHojaApi[], nMeses: number, conCelda: boolean): ProveedorHojaAgregado[] {
   if (pagadas.length === 0) return bloque.proveedores;
-  const vacias = () => celdasCero(meses.length);
-  const proveedores = bloque.proveedores.map((pr) => ({ ...pr, compras: pr.compras.map((c) => ({ ...c, partes: [...c.partes] })) }));
+  const vacias = () => celdasCero(nMeses);
+  const proveedores = bloque.proveedores.map((pr) => ({ ...pr, celdas: { ...pr.celdas }, compras: pr.compras.map((c) => ({ ...c, celdas: { ...c.celdas }, partes: [...c.partes] })) }));
   for (const p of pagadas) {
     let pr = proveedores.find((x) => x.proveedor.id === p.compra.proveedor.id);
     if (!pr) {
@@ -254,46 +302,69 @@ export function detalleConMarcadas(
       c = { compra: p.compra, celdas: vacias(), partes: [] };
       pr.compras.push(c);
     }
+    if (conCelda) {
+      sumarPagado(pr.celdas, p);
+      sumarPagado(c.celdas, p);
+    }
     c.partes.push(p);
     c.partes.sort((a, b) => a.fecha.localeCompare(b.fecha) || TIPOS_PAGO.indexOf(a.tipo) - TIPOS_PAGO.indexOf(b.tipo));
   }
   return proveedores;
 }
 
-/** `filtrarPagosHoja` sin mirar el «pagado»: para saber si una parte marcada en la visita pasa los filtros. */
-function filtrarPagosHojaSinPagado(pagos: readonly PagoHojaApi[], filtros: FiltrosHojaPagos): PagoHojaApi[] {
-  const ids = new Set(filtrarPagosHoja(pagos.map((p) => ({ ...p, pagado: null })), filtros).map((p) => p.id));
+/** `filtrarPagosHoja` sin mirar el «pagado» ni si la compra se canceló después: qué partes ya pagadas pasan los demás filtros. */
+function filtrarPagadas(pagos: readonly PagoHojaApi[], filtros: FiltrosHojaPagos): PagoHojaApi[] {
+  const ids = new Set(filtrarPagosHoja(pagos.map((p) => ({ ...p, pagado: null, compra: { ...p.compra, firme: p.compra.firme || p.compra.cancelada, cancelada: false } })), filtros).map((p) => p.id));
   return pagos.filter((p) => ids.has(p.id));
 }
 
-/** La hoja agregada y lista para pintar: la agregación (la única que suma) y, por bloque, el detalle con las partes marcadas en la visita. */
-export function vistaHojaPagos(hoja: HojaPagosApi, marcadas: PartesMarcadas, filtros: FiltrosHojaPagos): HojaPagosAgregada & { detalle: Map<Moneda, ProveedorHojaAgregado[]> } {
+/** Lo que cambia la vista además de los filtros (E2): el TC para verlo todo en soles y si se muestran los pagados. */
+export type OpcionesVistaHojaPagos = { enSoles?: Pick<TcUsd, "valor"> | null; pagados?: boolean };
+
+export type VistaHojaPagos = HojaPagosAgregada & { detalle: Map<Moneda, ProveedorHojaAgregado[]>; conPagados: boolean };
+
+/**
+ * La hoja agregada y lista para pintar: la agregación (la única que suma) y, por bloque, el detalle con las partes pagadas que toca mostrar. Las
+ * marcas de la visita se aplican ANTES de convertir a soles (la API responde en la moneda de la compra).
+ */
+export function vistaHojaPagos(hoja: HojaPagosApi, marcadas: PartesMarcadas, filtros: FiltrosHojaPagos, opciones: OpcionesVistaHojaPagos = {}): VistaHojaPagos {
   const conMarcas = hojaConMarcadas(hoja, marcadas);
-  const agregada = agregarHojaPagos(conMarcas, filtros);
-  const detalle = new Map<Moneda, ProveedorHojaAgregado[]>();
-  for (const b of agregada.bloques) detalle.set(b.moneda, detalleConMarcadas(b, conMarcas, marcadas, filtros, agregada.meses));
-  // Una moneda cuyas partes visibles quedaron TODAS pagadas en la visita no tiene bloque: se arma uno vacío para que sigan a la vista.
-  const sinBloque = filtrarPagosHojaSinPagado(
-    conMarcas.pagos.filter((p) => marcadas.get(p.id)?.pagado),
+  const base = opciones.enSoles ? hojaEnSoles(conMarcas, opciones.enSoles) : conMarcas;
+  const conPagados = opciones.pagados === true;
+  const agregada = agregarHojaPagos(base, filtros);
+  const pagadas = filtrarPagadas(
+    base.pagos.filter((p) => p.pagado !== null && (conPagados || marcadas.has(p.id))),
     filtros,
-  ).filter((p) => !agregada.bloques.some((b) => b.moneda === p.compra.moneda));
-  for (const moneda of new Set(sinBloque.map((p) => p.compra.moneda))) {
-    const bloque: BloqueMonedaHojaPagos = {
+  );
+  // Una moneda cuyas partes visibles están TODAS pagadas no tiene bloque: se arma uno vacío para que sigan a la vista.
+  for (const moneda of new Set(pagadas.map((p) => p.compra.moneda))) {
+    if (agregada.bloques.some((b) => b.moneda === moneda)) continue;
+    agregada.bloques.push({
       moneda,
       kpis: { vencido: cero(), este_mes: cero(), proximos_3_meses: cero(), total_comprometido: cero() },
       filas: (filtros.tipos.length > 0 ? TIPOS_PAGO.filter((t) => filtros.tipos.includes(t)) : [...TIPOS_PAGO]).map((tipo) => ({ tipo, ...celdasCero(agregada.meses.length) })),
       total: celdasCero(agregada.meses.length),
       proveedores: [],
-    };
-    agregada.bloques.push(bloque);
-    detalle.set(moneda, detalleConMarcadas(bloque, conMarcas, marcadas, filtros, agregada.meses));
+    });
   }
   // QA 9: el bloque armado aquí también va en el orden fijo de monedas (PEN, USD, las demás).
   agregada.bloques.sort((a, b) => compararMonedas(a.moneda, b.moneda));
-  return { ...agregada, detalle };
+  const detalle = new Map<Moneda, ProveedorHojaAgregado[]>();
+  for (const b of agregada.bloques) {
+    const suyas = pagadas.filter((p) => p.compra.moneda === b.moneda);
+    if (conPagados) {
+      for (const p of suyas) {
+        sumarPagado(b.total, p);
+        const fila = b.filas.find((f) => f.tipo === p.tipo);
+        if (fila) sumarPagado(fila, p);
+      }
+    }
+    detalle.set(b.moneda, detalleConPagadas(b, suyas, agregada.meses.length, conPagados));
+  }
+  return { ...agregada, detalle, conPagados };
 }
 
-const cero = (): CeldaHojaPagos => ({ total: 0, sin_oc: 0, partes: 0, partes_sin_oc: 0 });
+const cero = celdaVacia;
 const celdasCero = (n: number): CeldasPorMes => ({ vencido: cero(), meses: [...Array(n).keys()].map(cero), mas_adelante: cero(), total: cero() });
 
 // ─── Celular: una tarjeta por mes ───
@@ -303,7 +374,7 @@ export const MAX_PROVEEDORES_TARJETA = 5;
 export type TarjetaMesPagos = {
   clave: ClaveColumnaPagos;
   titulo: string;
-  /** `aaaa-mm` de la tarjeta (para su color); `null` en Vencido y Más adelante. */
+  /** `aaaa-mm` de la tarjeta (para su color); `null` en Vencido, Más adelante y Pagado. */
   mes: Mes | null;
   celda: CeldaHojaPagos;
   porTipo: { tipo: TipoPago; celda: CeldaHojaPagos }[];
@@ -313,21 +384,24 @@ export type TarjetaMesPagos = {
   mas: number;
 };
 
-/** Las tarjetas del celular (§4.5): primero «Vencido», luego los meses de la ventana y «Más adelante»; solo las que tienen algo. */
-export function tarjetasMesPagos(bloque: BloqueMonedaHojaPagos, meses: readonly Mes[]): TarjetaMesPagos[] {
-  const claves: ClaveColumnaPagos[] = ["vencido", ...meses, "mas_adelante"];
+/**
+ * Las tarjetas del celular (§4.5): primero «Vencido», luego los meses de la ventana y «Más adelante»; solo las que tienen algo. Con «Mostrar
+ * pagados» (E2), al final va «Pagado», con los proveedores del detalle (`proveedores`: también los que ya no deben nada).
+ */
+export function tarjetasMesPagos(bloque: BloqueMonedaHojaPagos, meses: readonly Mes[], proveedores: readonly ProveedorHojaAgregado[] = bloque.proveedores): TarjetaMesPagos[] {
+  const claves: ClaveColumnaPagos[] = [...clavesColumnas(meses), "pagado"];
   const tarjetas: TarjetaMesPagos[] = [];
   for (const clave of claves) {
     const celda = celdaDeColumna(bloque.total, clave, meses);
     if (!celda || celda.partes === 0) continue;
-    const conAlgo = bloque.proveedores
+    const conAlgo = proveedores
       .map((p) => ({ proveedor: p.proveedor, celda: celdaDeColumna(p.celdas, clave, meses) }))
       .filter((p) => p.celda.partes > 0)
       .sort((a, b) => b.celda.total - a.celda.total || a.proveedor.nombre.localeCompare(b.proveedor.nombre, "es"));
     tarjetas.push({
       clave,
       titulo: tituloColumna(clave),
-      mes: clave === "vencido" || clave === "mas_adelante" ? null : clave,
+      mes: clave === "pagado" || clave === "vencido" || clave === "mas_adelante" ? null : clave,
       celda,
       porTipo: bloque.filas.map((f) => ({ tipo: f.tipo, celda: celdaDeColumna(f, clave, meses) })).filter((t) => t.celda.partes > 0),
       proveedores: conAlgo.slice(0, MAX_PROVEEDORES_TARJETA),
@@ -355,14 +429,15 @@ export function textoAvisoSinFormaPago(r: ResumenSinFormaPago): string | null {
 
 // ─── Filtros en palabras (primera fila del Excel) ───
 
-export function textoFiltrosHojaPagos(p: ParametrosHojaPagos, mias: boolean): string {
+export function textoFiltrosHojaPagos(p: ParametrosHojaPagos, mias: boolean, tc: TcUsd | null = null): string {
   const xs: string[] = [];
   if (mias) xs.push("Mis compras");
   if (p.q.trim() !== "") xs.push(`Búsqueda «${p.q.trim()}»`);
-  xs.push(`Moneda: ${p.moneda ?? "todas"}`);
+  xs.push(p.enSoles && tc ? `${TITULO_EN_SOLES}, ${textoTc(tc)}` : `Moneda: ${p.moneda ?? "todas"}`);
   xs.push(`Tipo: ${p.tipos.length > 0 ? p.tipos.map((t) => ETIQUETA_TIPO_PAGO[t]).join(", ") : "todos"}`);
   xs.push(p.incluirSinOc ? "Con compras sin OC emitida" : "Solo con OC emitida");
   xs.push(p.incluirIntercompany ? "Con intercompany" : "Sin intercompany");
   xs.push(`Ventana: ${p.ventana} meses`);
+  if (p.pagados) xs.push("Con lo pagado en los últimos 12 meses");
   return xs.join(" · ");
 }

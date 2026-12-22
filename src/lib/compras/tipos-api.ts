@@ -932,6 +932,8 @@ export type PagosCompraImportacionApi = {
   referencia: string;
   /** `null` = la crea este archivo (al aplicar ya trae su id y su número). */
   compra: { id: string; numero: string } | null;
+  /** La moneda de los montos (la de la compra); `null` si no se sabe (hay varias compras con esa clave). */
+  moneda: Moneda | null;
   /** Filas de la hoja `PAGOS`. */
   filas: number[];
   resultado: ResultadoPagosImportacion;
@@ -1243,6 +1245,10 @@ export type SinFormaPagoHojaApi = {
   etapa: EtapaCompra;
   firme: boolean;
   proveedor: string;
+  /** E2: con PROVEEDOR es la clave de la hoja `PAGOS` del importador (hoja `SIN_FORMA_DE_PAGO` del Excel); `null` = sin referencia. La API la manda siempre. */
+  referencia?: string | null;
+  /** E2: `true` si otra compra no cancelada tiene el mismo proveedor y la misma referencia: el importador no sabría cuál es (`compra_ambigua`). */
+  referencia_repetida?: boolean;
   moneda: Moneda;
   /** Con la casilla que tenga la compra (falsa si nunca tuvo partes): en las compras sin forma de pago es el costo vigente SIN IGV. */
   valor_para_pagar: number | null;

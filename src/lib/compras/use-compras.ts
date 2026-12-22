@@ -7,7 +7,8 @@ import { useColeccion } from "@/lib/use-coleccion";
 import { useCatalogo } from "@/lib/catalogos/use-catalogo";
 import { useAccion, useLectura, type ErrorAccion } from "@/app/(app)/planificacion/proyeccion/use-proyeccion";
 import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
-import type { ConfirmarCuerpo, CorreccionImportar, CrearCompraCuerpo, EditarCompraCuerpo, GuardarLineaCuerpo } from "./esquemas";
+import type { ConfirmarCuerpo, CorreccionImportar, CrearCompraCuerpo, EditarCompraCuerpo, FilaPagoImportacion, GuardarLineaCuerpo } from "./esquemas";
+import type { FiltroFormaPago } from "./tipos";
 import type {
   AprobadoresApi,
   CambiarEtapaCuerpo,
@@ -68,8 +69,8 @@ export type FiltrosCompras = {
   por_confirmar?: boolean;
   /** Ficha 08b-1b: solo compras con algún hito vencido (la API solo admite «vencido»). */
   proximo_hito?: "vencido";
-  /** 08p (§4.5): solo las no canceladas sin ninguna parte de pago (la API solo admite «sin»). */
-  forma_pago?: "sin";
+  /** 08p (§4.3): solo las no canceladas sin forma de pago, cuyos pagos no cuadran o con avisos de fecha. */
+  forma_pago?: FiltroFormaPago;
   /** Ficha 08b: un viaje concreto o `sin_viaje`. Nunca «todos» (eso es no mandarlo) y nunca se lee de la cookie: llega explícito (R22). */
   viaje_id?: string;
   /** Ficha 08b: compras con alguna entrega asignada a ese embarque. */
@@ -146,16 +147,20 @@ export type ResolucionProveedorCuerpo = { nombre: string; proveedor_id: string }
  * `POST /api/compras/importar` (`archivo_nombre` da el motivo «Importado de <archivo>» al cambio de OC, 08b-1b §3.7). 08k:
  * `resoluciones_proveedor` dice qué proveedor usar para cada nombre del archivo que no existe o no tiene contacto para compras.
  */
-export const importarCompras = (cuerpo: {
+export type ImportarComprasPeticion = {
   modo: "previsualizar" | "aplicar";
   carga_inicial: boolean;
+  /** Puede ir vacía si `pagos` trae filas (completar compras que ya existen). */
   filas: Record<string, string>[];
+  /** 08p E2: la hoja `PAGOS`; la posición en la lista es la fila de Excel (las filas vacías las ignora la API). */
+  pagos?: FilaPagoImportacion[];
   archivo_nombre?: string;
   motivo?: string;
   resoluciones_proveedor?: ResolucionProveedorCuerpo[];
   /** 08n (§3.2): las correcciones hechas en pantalla (marca, GML, llegada, entregas, viaje y embarque). Hasta 2 000. */
   correcciones?: CorreccionImportar[];
-}) => api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
+};
+export const importarCompras = (cuerpo: ImportarComprasPeticion) => api.post<ReporteImportacionComprasApi>(URL_IMPORTAR_COMPRAS, cuerpo);
 
 // ─── Captura manual, edición y confirmación (ficha 08g, `0.13.1`) ───
 
@@ -289,9 +294,12 @@ export const desmarcarPago = (compraId: string, pagoId: string, cuerpo: Desmarca
 
 export const URL_HOJA_PAGOS = "/api/compras/pagos";
 
-/** La hoja «Pagos comprometidos» (`GET /api/compras/pagos`, los cuatro roles). Los filtros se aplican en el navegador. */
-export function useHojaPagos() {
-  return useLectura<HojaPagosApi>(URL_HOJA_PAGOS);
+/**
+ * La hoja «Pagos comprometidos» (`GET /api/compras/pagos`, los cuatro roles). Los filtros se aplican en el navegador. `pagados` (E2, «Mostrar
+ * pagados») pide además lo pagado en los últimos 12 meses; mientras llega se sigue viendo la lectura anterior.
+ */
+export function useHojaPagos(pagados = false) {
+  return useLectura<HojaPagosApi>(pagados ? `${URL_HOJA_PAGOS}?pagados=1` : URL_HOJA_PAGOS, true);
 }
 
 /** El IGV vigente de Parámetros teóricos (M15) para el «Valor para pagar» de una compra nueva (`GET /api/precios-objetivo/parametros`, `requireUser`). */

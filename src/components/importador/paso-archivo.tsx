@@ -13,7 +13,13 @@ export function PasoArchivo({
   hintHoja,
   onElegir,
   onCambiarHoja,
+  opcionNinguna,
+  resumen,
 }: {
+  /** Una opción más al inicio del selector para no leer ninguna hoja (08p E2: solo la hoja PAGOS). */
+  opcionNinguna?: { valor: string; texto: string };
+  /** Lo leído, en lugar de «archivo · hoja · filas · columnas». */
+  resumen?: React.ReactNode;
   archivo: ArchivoImportacion | null;
   leyendo: boolean;
   descripcion: string;
@@ -36,14 +42,19 @@ export function PasoArchivo({
         {leyendo && <p className="text-sm text-tinta-suave">Leyendo el archivo…</p>}
         {archivo && (
           <p className="text-sm text-tinta-suave">
-            <strong className="text-tinta">{archivo.nombre}</strong>
-            {archivo.hoja && <> · hoja <strong className="text-tinta">{archivo.hoja}</strong></>} ·{" "}
-            {formatearNumero(archivo.filas.length)} filas · {archivo.columnas.length} columnas
+            {resumen ?? (
+              <>
+                <strong className="text-tinta">{archivo.nombre}</strong>
+                {archivo.hoja && <> · hoja <strong className="text-tinta">{archivo.hoja}</strong></>} ·{" "}
+                {formatearNumero(archivo.filas.length)} filas · {archivo.columnas.length} columnas
+              </>
+            )}
           </p>
         )}
-        {archivo && archivo.hojas.length > 1 && (
+        {archivo && archivo.hojas.length > (opcionNinguna ? 0 : 1) && (
           <Field label="Hoja del libro" hint={hintHoja} className="max-w-xs">
             <Select value={archivo.hoja ?? ""} onChange={(e) => onCambiarHoja(e.target.value)} disabled={leyendo}>
+              {opcionNinguna && <option value={opcionNinguna.valor}>{opcionNinguna.texto}</option>}
               {archivo.hojas.map((h) => (
                 <option key={h} value={h}>
                   {h}

@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ErrorApi } from "@/lib/api-client";
-import { leerArchivoTabular, type TablaLeida } from "@/lib/arbol/leer-archivo";
 import type { ReporteImportacionComprasApi } from "@/lib/compras/tipos-api";
 import { importarCompras } from "@/lib/compras/use-compras";
 import { useConfirmar } from "@/components/ui/use-confirmar";
-import { formatearNumero, mensajeError } from "@/lib/formato";
-import { detectarMapeo, filasMapeadas, firmaImportacion, mapeoCompleto, mapeoVacio } from "@/components/importador/mapeo";
-import type { ArchivoImportacion, CampoImportador, Mapeo, ModoImportacion } from "@/components/importador/tipos";
+import { mensajeError } from "@/lib/formato";
+import { detectarMapeo, firmaImportacion, mapeoCompleto, mapeoVacio } from "@/components/importador/mapeo";
+import type { CampoImportador, Mapeo, ModoImportacion } from "@/components/importador/tipos";
+import { cuerpoImportarCompras, ErrorArchivoCompras, leerArchivoCompras, type ArchivoCompras } from "./leer-archivo-compras";
 import { conResolucion, sinResolucion } from "./vista-importar";
 import {
   claveDe,
@@ -16,7 +16,6 @@ import {
   correccionesDe,
   crearProgramadorPrevia,
   crearTurnos,
-  cuerpoImportar,
   firmaCorrecciones,
   firmasPorClave,
   pendientesDeRevisar,
@@ -27,9 +26,6 @@ import {
   type CorreccionImportacion,
   type CorreccionPantalla,
 } from "./vista-correcciones";
-
-/** Mismo tope que la API (`MAX_FILAS_IMPORTACION` de compras). */
-const MAX_FILAS = 10_000;
 
 export type CampoCompra =
   | "proveedor"
@@ -87,6 +83,9 @@ type Previa = { firma: string; reporte: ReporteImportacionComprasApi; firmas: Re
  * (marca, viaje o embarque) sube la `epoca`, que también entra en la firma: la vista previa anterior deja de valer. Cada cambio pide una
  * vista previa nueva con 800 ms de espera (varias seguidas van en una sola petición) y solo se pinta la respuesta de la más reciente. Con
  * más de 2 000 filas (`UMBRAL_PREVIA_AUTOMATICA`) no se pide sola: quedan `pendientes` y la pantalla ofrece [Revisar de nuevo (n)].
+ *
+ * 08p E2 (§4.4): el archivo trae además la hoja `PAGOS` (`leerArchivoCompras`) y puede traer SOLO esa hoja (`archivo.soloPagos`): completa la
+ * forma de pago de compras que ya existen, sin mapeo ni carga inicial.
  */
 export function useImportarCompras({
   campos,
@@ -103,7 +102,7 @@ export function useImportarCompras({
   /** Se llama cuando la API terminó de aplicar (con o sin compras sin aplicar): la pantalla relee su lista. */
   alAplicar?: () => void;
 }) {
-  const [archivo, setArchivo] = useState<ArchivoImportacion | null>(null);
+  const [archivo, setArchivo] = useState<ArchivoCompras | null>(null);
   const [original, setOriginal] = useState<File | null>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [mapeo, setMapeo] = useState<Mapeo<CampoCompra>>(() => mapeoVacio(campos));
@@ -120,7 +119,8 @@ export function useImportarCompras({
   const [firmaFallida, setFirmaFallida] = useState<string | null>(null);
   const { confirmar, dialogo: dialogoConfirmar } = useConfirmar();
 
-  const completo = mapeoCompleto(mapeo, campos);
+  // 08p E2: un archivo solo con la hoja PAGOS no tiene columnas de compras que mapear.
+  const completo = archivo?.soloPagos === true || mapeoCompleto(mapeo, campos);
   // La casilla y (08k, 08n) las correcciones y la época de los maestros entran en la firma: cambiarlas obliga a previsualizar de nuevo.
   const baseFirma = `${firmaImportacion(archivo, mapeo)}|${cargaInicial ? "ci" : "no"}|`;
   const firmaCon = (lista: readonly CorreccionImportacion[], ep: number) => `${baseFirma}${firmaCorrecciones(lista)}|e${ep}`;
@@ -172,22 +172,12 @@ export function useImportarCompras({
     setEnviando(null);
     setLeyendo(true);
     try {
-      const tabla: TablaLeida = await leerArchivoTabular(f, hoja);
-      if (tabla.columnas.length === 0 || tabla.filas.length === 0) {
-        setArchivo(null);
-        setError(tabla.hojas.length > 1 ? `La hoja "${tabla.hoja}" no tiene cabecera o está vacía. Prueba con otra hoja.` : "El archivo no tiene cabecera o está vacío.");
-        return;
-      }
-      if (tabla.filas.length > MAX_FILAS) {
-        setArchivo(null);
-        setError(`El archivo tiene ${formatearNumero(tabla.filas.length)} filas; el máximo por importación es ${formatearNumero(MAX_FILAS)}.`);
-        return;
-      }
-      setArchivo({ nombre: f.name, tamano: f.size, columnas: tabla.columnas, filas: tabla.filas, hojas: tabla.hojas, hoja: tabla.hoja });
-      setMapeo(detectarMapeo(tabla.columnas, campos));
+      const leido = await leerArchivoCompras(f, hoja);
+      setArchivo(leido);
+      setMapeo(detectarMapeo(leido.columnas, campos));
     } catch (err) {
       setArchivo(null);
-      setError(`No se pudo leer el archivo: ${mensajeError(err)}`);
+      setError(err instanceof ErrorArchivoCompras ? err.message : `No se pudo leer el archivo: ${mensajeError(err)}`);
     } finally {
       setLeyendo(false);
     }
@@ -196,7 +186,7 @@ export function useImportarCompras({
   async function enviar(modo: ModoImportacion, lista: readonly CorreccionImportacion[] = correcciones, ep: number = epoca) {
     if (!archivo || !completo) return;
     const motivoCarga = motivo.trim();
-    if (cargaInicial && motivoCarga === "") {
+    if (cargaInicial && !archivo.soloPagos && motivoCarga === "") {
       setError("Escribe el motivo de la carga inicial: estas compras entran como OC emitida sin pasar por JPA ni SA.");
       return;
     }
@@ -210,14 +200,7 @@ export function useImportarCompras({
     setError(null);
     if (modo === "previsualizar") setFirmaFallida(null);
     try {
-      const reporte = await importarCompras({
-        modo,
-        carga_inicial: cargaInicial,
-        filas: filasMapeadas(archivo, mapeo, campos),
-        archivo_nombre: archivo.nombre.slice(0, 120),
-        ...(cargaInicial ? { motivo: motivoCarga } : {}),
-        ...cuerpoImportar(lista),
-      });
+      const reporte = await importarCompras(cuerpoImportarCompras({ modo, archivo, mapeo, cargaInicial, motivo: motivoCarga, correcciones: lista }));
       // Una vista previa vieja que llega tarde no se pinta: ya salió otra con las correcciones más recientes.
       if (!turnos.vigente(turno)) return;
       if (modo === "previsualizar") {

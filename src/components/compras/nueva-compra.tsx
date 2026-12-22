@@ -16,6 +16,7 @@ import type { OpcionViajeApi } from "@/lib/compras/agrupadores/tipos-api";
 import type { LineaCapturaCuerpo } from "@/lib/compras/esquemas";
 import { MAX_LINEAS_COMPRA } from "@/lib/compras/tipos";
 import type { RespuestaCrearCompraApi } from "@/lib/compras/tipos-api";
+import { llegadasDeCompra } from "@/lib/compras/pagos";
 import { crearCompra, useAccion, useFichaProveedorPagos, useIgvVigente } from "@/lib/compras/use-compras";
 import { useFilaFlujo } from "@/lib/flujo/use-flujo";
 import type { ProveedorFichaApi } from "@/lib/proveedores/tipos-api";
@@ -427,6 +428,7 @@ export function NuevaCompra({
           moneda={cabecera.moneda}
           valor={valorPagos}
           hoy={hoy}
+          fechas={{ fecha_compra: cabecera.fecha, llegadas: llegadasDeCompra(lineas.flatMap((l) => l.cuerpo.entregas)) }}
           pais={fichaProveedor.pais}
           condiciones={fichaProveedor.condiciones}
           errores={intento ? formaPago.errores : null}

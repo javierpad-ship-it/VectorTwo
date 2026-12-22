@@ -12,11 +12,12 @@ import { URL_PROVEEDORES_ACTIVOS } from "@/lib/compras/use-compras";
 import { mensajeError } from "@/lib/formato";
 import type { ProveedorListadoApi } from "@/lib/proveedores/tipos-api";
 import type { Hoja } from "@/lib/proyeccion/excel";
-import { celdasTextoPlantilla, leerCatalogoPlantilla, libroPlantillaCompras, NOMBRE_PLANTILLA_COMPRAS, textoPlantillaIncompleta } from "./plantilla-compras";
+import { HOJA_PAGOS_ARCHIVO } from "@/lib/compras/hoja-pagos-archivo";
+import { celdasPlantillaPagos, celdasTextoPlantilla, leerCatalogoPlantilla, libroPlantillaCompras, NOMBRE_PLANTILLA_COMPRAS, textoPlantillaIncompleta } from "./plantilla-compras";
 
 /**
  * Escribe y descarga el libro de la plantilla. Como `descargarLibro`, pero la hoja COMPRAS lleva LLEGADA y ENTREGAS en formato Texto, con
- * celdas vacías de texto creadas de antemano (08n §4.7, I4: `celdasTextoPlantilla`).
+ * celdas vacías de texto creadas de antemano (08n §4.7, I4: `celdasTextoPlantilla`), y PAGOS, sus fechas, montos y claves con formato (08p E2).
  */
 async function descargarPlantilla(hojas: Record<string, Hoja>): Promise<void> {
   const XLSX = await import("xlsx");
@@ -24,6 +25,7 @@ async function descargarPlantilla(hojas: Record<string, Hoja>): Promise<void> {
   for (const [nombre, filas] of Object.entries(hojas)) {
     const hoja = construirHojaLibro(XLSX, filas);
     if (nombre === "COMPRAS") celdasTextoPlantilla(XLSX.utils, hoja, (filas[0] ?? []).map((c) => String(c ?? "")));
+    if (nombre === HOJA_PAGOS_ARCHIVO) celdasPlantillaPagos(XLSX.utils, hoja);
     XLSX.utils.book_append_sheet(libro, hoja, nombreHojaValido(nombre));
   }
   const bytes = XLSX.write(libro, { bookType: "xlsx", type: "array" }) as ArrayBuffer;

@@ -17,6 +17,7 @@ import {
   agregarFila,
   AYUDA_MODALIDAD,
   avisoPaisIgv,
+  avisoAdelantoTarde,
   avisosFila,
   calcularPie,
   cambiarFila,
@@ -42,6 +43,7 @@ import {
   tiposDeModalidad,
   type BorradorPagos,
   type ErroresPagos,
+  type FechasCompra,
   type FilaPago,
   type ValorCompra,
 } from "./vista-pagos";
@@ -50,6 +52,8 @@ import {
 export const idModalidadPagos = (base: string): string => idCampo(base, "pagos-modalidad");
 export const idFechaPago = (base: string, clave: string): string => idCampo(base, `pago-${clave}-fecha`);
 export const idMontoPago = (base: string, clave: string): string => idCampo(base, `pago-${clave}-monto`);
+
+const SIN_FECHAS: FechasCompra = {};
 
 /** Adónde lleva el resumen de errores: el primer campo con error de una fila o, si el error es general, la modalidad. */
 export function destinoErrorPagos(base: string, b: BorradorPagos, e: ErroresPagos): string {
@@ -82,6 +86,7 @@ export function EditorPagos({
   moneda,
   valor,
   hoy,
+  fechas = SIN_FECHAS,
   pais = null,
   condiciones = null,
   errores,
@@ -95,6 +100,8 @@ export function EditorPagos({
   moneda: Moneda;
   valor: ValorCompra;
   hoy: string;
+  /** E2 (§5.3): la fecha de la compra y sus meses de llegada, para avisar bajo cada parte (no bloquea). */
+  fechas?: FechasCompra;
   /** País del proveedor (aviso del IGV) y sus condiciones de pago (recordatorio en gris). */
   pais?: string | null;
   condiciones?: string | null;
@@ -121,6 +128,7 @@ export function EditorPagos({
   const compacto = partesPieCompacto(pie, moneda);
   const sinPct = razonSinPorcentaje(b, valor);
   const aviso = avisoPaisIgv(b.conIgv, moneda, pais);
+  const adelantoTarde = avisoAdelantoTarde(b);
   const s = simboloMoneda(moneda);
 
   async function elegir(m: NonNullable<BorradorPagos["modalidad"]>) {
@@ -232,6 +240,7 @@ export function EditorPagos({
               valor={pie.valor}
               sinPct={sinPct}
               hoy={hoy}
+              fechas={fechas}
               errores={errores?.filas[f.clave] ?? null}
               notaAbierta={notas.has(f.clave) || f.nota.trim() !== ""}
               puedeQuitar={puedeQuitarFila(b, f.clave)}
@@ -245,6 +254,7 @@ export function EditorPagos({
           ))}
         </ol>
       )}
+      {adelantoTarde && <p className="rounded border-l-4 border-l-aviso bg-aviso-suave px-2 py-1 text-xs text-tinta">{adelantoTarde}</p>}
 
       {b.modalidad && tipos.includes("contado") && (
         <Button variante="secundario" className="w-full sm:w-auto" disabled={deshabilitado || b.filas.length >= MAX_PARTES_PAGO} onClick={() => onCambiar(agregarFila(b, "contado"))}>
@@ -329,6 +339,7 @@ function FilaEditor({
   valor,
   sinPct,
   hoy,
+  fechas,
   errores,
   notaAbierta,
   puedeQuitar,
@@ -348,6 +359,7 @@ function FilaEditor({
   valor: number | null;
   sinPct: string | null;
   hoy: string;
+  fechas: FechasCompra;
   errores: { fecha?: string; monto?: string } | null;
   notaAbierta: boolean;
   puedeQuitar: boolean;
@@ -362,7 +374,7 @@ function FilaEditor({
   const bloqueada = deshabilitado || pagada;
   const s = simboloMoneda(moneda);
   const calculado = f.modo === "pct" ? montoDeFila(f, valor) : null;
-  const avisos = avisosFila(f, hoy);
+  const avisos = avisosFila(f, hoy, fechas);
   return (
     <li onFocus={onFoco} className={`min-w-0 space-y-3 rounded-lg border p-3 ${errores ? "border-alerta" : "border-borde"} ${pagada ? "bg-neutro-suave" : "bg-superficie"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">

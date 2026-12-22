@@ -68,7 +68,9 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
   const puedeMarcar = compra.puede.marcar_pagado === true && acciones.onMarcar !== undefined;
   const puedeDesmarcar = compra.puede.desmarcar_pagado === true && acciones.onDesmarcar !== undefined;
   const cuadre = textoCuadreTarjeta(forma, compra.moneda);
-  const avisos = forma.avisos;
+  // E2 (§5.3): el aviso de una parte va bajo esa parte; abajo quedan los de toda la compra.
+  const avisosDe = (id: string) => forma.avisos.filter((a) => a.pago_id === id);
+  const avisos = forma.avisos.filter((a) => a.pago_id === null || !pagos.some((p) => p.id === a.pago_id));
   /** QA 7: la columna «Acciones» sale solo si alguna parte tiene un botón (marcar una sin pagar o desmarcar una pagada). */
   const accionDe = (p: PagoApi): "marcar" | "desmarcar" | null => (p.pagado ? (puedeDesmarcar ? "desmarcar" : null) : puedeMarcar ? "marcar" : null);
   const hayAcciones = pagos.some((p) => accionDe(p) !== null);
@@ -87,6 +89,11 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
             <Badge tono={e.tono}>{e.texto}</Badge>
             {e.ayuda && p.pagado && <span className="text-[11px] text-tinta-suave">{e.ayuda}</span>}
             {p.nota && <span className="text-[11px] text-tinta-suave">{p.nota}</span>}
+            {avisosDe(p.id).map((a) => (
+              <span key={a.codigo} data-aviso-parte={a.codigo} className="rounded border-l-4 border-l-aviso bg-aviso-suave px-2 py-0.5 text-xs text-tinta">
+                {a.texto}
+              </span>
+            ))}
           </span>
         );
       },
@@ -147,7 +154,6 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
         <ul className="space-y-1 text-xs text-tinta">
           {avisos.map((a, i) => (
             <li key={`${a.codigo}-${a.pago_id ?? i}`} className="rounded border-l-4 border-l-aviso bg-aviso-suave px-2 py-1">
-              {a.pago_id ? `${rotuloDe(pagos, a.pago_id)}: ` : ""}
               {a.texto}
             </li>
           ))}
@@ -156,8 +162,3 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
     </section>
   );
 }
-
-const rotuloDe = (pagos: readonly PagoApi[], id: string): string => {
-  const p = pagos.find((x) => x.id === id);
-  return p ? rotuloParte(p) : "Parte";
-};

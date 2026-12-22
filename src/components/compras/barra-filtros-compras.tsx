@@ -6,7 +6,7 @@ import { ChipsMultiples } from "@/components/ui/chips-multiples";
 import { Field, Input, Select } from "@/components/ui/form";
 import { SelectMultiple } from "@/components/ui/select-multiple";
 import { ETIQUETA_ETAPA } from "@/lib/compras/etapas";
-import { ORIGENES_COMPRA } from "@/lib/compras/tipos";
+import { FILTROS_FORMA_PAGO, ORIGENES_COMPRA } from "@/lib/compras/tipos";
 import { ETIQUETA_ORIGEN_COMPRA } from "@/lib/compras/tipos-api";
 import { useTextoDiferido } from "@/lib/use-texto-diferido";
 import {
@@ -25,6 +25,7 @@ import {
 import type { Alcance } from "./filtros-compartidos";
 import { mesCorto } from "./formato";
 import { aplicadosMasFiltros, hayFiltrosCompras, quitarFiltrosCompras, type ParametrosCompras } from "./vista-compras";
+import { ETIQUETA_FILTRO_FORMA_PAGO } from "./vista-pagos";
 import { AYUDA_GRUPO_ETAPA, AYUDA_SIN_APROBACION, ETIQUETA_GRUPO_ETAPA, GRUPOS_ETAPA, normalizarEtapas, opcionesEtapa, type GrupoEtapa } from "./vista-etapas";
 import type { OpcionId } from "./vista-flujo";
 
@@ -57,7 +58,7 @@ export function etiquetasRegistro(p: ParametrosCompras, n: NombresEtiquetasRegis
   if (p.porConfirmar) xs.push({ id: "por_confirmar", texto: "Por confirmar", cambios: { porConfirmar: false } });
   if (p.hitosVencidos) xs.push({ id: "hitos_vencidos", texto: "Con hitos vencidos", cambios: { hitosVencidos: false } });
   if (p.sinAprobacion) xs.push({ id: "sin_aprobacion", texto: "Sin aprobación", cambios: { sinAprobacion: false } });
-  if (p.sinFormaPago) xs.push({ id: "sin_forma_pago", texto: "Sin forma de pago", cambios: { sinFormaPago: false } });
+  if (p.formaPago) xs.push({ id: "forma_pago", texto: ETIQUETA_FILTRO_FORMA_PAGO[p.formaPago], cambios: { formaPago: null } });
   const etapa = textoEtiquetaVarios(
     "Etapa",
     p.etapas.map((e) => ETIQUETA_ETAPA[e]),
@@ -242,9 +243,11 @@ export function BarraFiltrosCompras({
               </Select>
             </Field>
             <Field label="Forma de pago">
-              <Select value={parametros.sinFormaPago ? "sin" : ""} onChange={(e) => onCambiar({ sinFormaPago: e.target.value === "sin" })}>
+              <Select value={parametros.formaPago ?? ""} onChange={(e) => onCambiar({ formaPago: FILTROS_FORMA_PAGO.find((f) => f === e.target.value) ?? null })}>
                 <option value="">Todas</option>
                 <option value="sin">Sin forma de pago</option>
+                <option value="no_cuadra">Pagos no cuadran</option>
+                <option value="con_avisos">Revisar fechas de pago</option>
               </Select>
             </Field>
             <SelectFiltroId etiqueta="Marca" valor={parametros.marca} opciones={marcas} textoTodos="Todas" cargando={cargando?.marcas} onCambiar={(marca) => onCambiar({ marca })} />

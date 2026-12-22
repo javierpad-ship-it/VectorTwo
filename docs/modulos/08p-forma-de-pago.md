@@ -878,3 +878,32 @@ El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en e
 - **«Con avisos» (`forma_pago=con_avisos`) son los avisos de fecha**, incluido `pago_en_pasado`; el cuadre tiene su propio filtro. Los tres filtros dejan fuera las canceladas.
 - **`tc_usd` viene siempre en `GET /api/compras/pagos`**, no solo con `?pagados=1`. Con `pagados=1` viene también `pagados_desde` (hoy menos 12 meses, por la fecha real del pago).
 - **El correo a SA** lleva la modalidad, si es con o sin IGV, una fila por parte y el total. No dice si cuadra. La marca de formato sigue en `SA-1`.
+
+### 15.3 Pantallas (2026-12-22)
+
+**Importador**
+
+- **Las filas de `PAGOS` que no entran van en su propia tabla**, «Filas de la hoja PAGOS que no entran», y no en la de omitidas (§4.4), por lo dicho en §15.2. Salen también las filas correctas que caen por otra fila de su compra («Entra cuando corrijas la fila 9»). Se descargan en CSV.
+- **El número de fila es el de Excel.** La pantalla envía `pagos` con las filas vacías incluidas, para que la posición en la lista sea la fila de la hoja.
+- **Archivo sin compras** (solo `PAGOS`, o `COMPRAS` vacía, solo con cabecera o con su fila de ejemplo sin tocar): el paso 2 pasa a «Revisar», sin mapeo de columnas, y los textos y el botón hablan de compras que se completan. La carga inicial no viaja en ese caso.
+- **Qué hoja es la de compras:** la llamada `COMPRAS`; si no está, la primera que no sea `PAGOS`. El selector suma «Ninguna (solo la hoja PAGOS)». Un libro de una hoja con las columnas de `PAGOS` se lee como tal aunque se llame de otra forma. Un CSV con pagos se rechaza y pide el Excel.
+- **Las filas de ejemplo de `PAGOS` sin tocar se ignoran** y no hace falta borrarlas.
+- **`MONTO`** viaja como el número de la celda, con dos decimales. Una celda con formato de porcentaje o de fecha viaja como texto, para que se rechace en lugar de guardarse como importe.
+- **Neutralización reversible.** Al exportar, `PROVEEDOR` y `REFERENCIA` que empiezan como fórmula llevan un apóstrofo; al importar se quita, en `PAGOS` y también en `COMPRAS`, para que las dos hojas hablen de la misma compra.
+- **El archivo corregido** (08n) conserva la hoja `PAGOS`, con el proveedor ya resuelto.
+
+**Registro, editor y detalle**
+
+- La columna «Forma de pago» usa una modalidad corta («Adel. + créd. 1+2»); el crédito de una sola cuota dice «Crédito», sin número.
+- En el detalle, cada aviso de fecha va bajo su parte; abajo quedan solo los de la compra. En el editor salen al escribir y no impiden guardar.
+
+**Pagos comprometidos**
+
+- La opción «Todas» de Moneda pasa a «Todas, por separado», para distinguirla de «Todo en soles (referencial)». En soles, cada parte en dólares muestra debajo su monto original, que es el que usan los diálogos de marcar y desmarcar.
+- Las partes sin pagar de una compra cancelada no se cuentan nunca, ni al desmarcar una pagada: ya no se deben. Lo pagado de una cancelada se ve aunque se apague «Incluir compras sin OC emitida».
+- **`PAGOS` del Excel** conserva siempre monto y moneda originales; en soles suma la columna «Monto en soles (referencial)», y con pagados, «Pagado el» y «Marcado por».
+- **`POR_MES`** lleva una fila de total por moneda, sin sumar soles con dólares.
+- **`SIN_FORMA_DE_PAGO`** suma «OC EMITIDA» y «CÓMO COMPLETARLA» (avisa si la compra no tiene referencia o la comparte con otra, casos que no se pueden completar por Excel). Sigue solo los filtros «Mis compras» y Moneda, como el aviso de la pantalla.
+- La hoja `PAGOS` de este Excel es un reporte y no tiene las columnas de la hoja `PAGOS` de la plantilla: si se sube al importador, se rechaza diciendo qué columna falta.
+
+**API, solo campos añadidos:** `moneda` en `reporte.pagos.compras[]`; `referencia` y `referencia_repetida` en las compras sin forma de pago de `GET /api/compras/pagos`.

@@ -10,6 +10,7 @@ import {
   ANIOS_MAX_PAGO,
   DESTINOS_COMPRA,
   FECHA_MIN_PAGO,
+  FILTROS_FORMA_PAGO,
   MAX_MONTO_PAGO,
   MAX_NOTA_PAGO,
   MAX_PARTES_PAGO,
@@ -912,7 +913,7 @@ export const comprasQuerySchema = z
      * 08p, siempre sobre compras no canceladas. `sin` = ninguna parte de pago («Sin forma de pago»). E2: `no_cuadra` = las partes no suman el
      * valor para pagar («Pagos no cuadran»); `con_avisos` = algún aviso de fecha («Revisar fechas de pago»).
      */
-    forma_pago: z.enum(["sin", "no_cuadra", "con_avisos"], "forma_pago solo admite «sin», «no_cuadra» o «con_avisos».").optional(),
+    forma_pago: z.enum(FILTROS_FORMA_PAGO, "forma_pago solo admite «sin», «no_cuadra» o «con_avisos».").optional(),
   })
   .refine((v) => v.llegada_desde === undefined || v.llegada_hasta === undefined || v.llegada_desde <= v.llegada_hasta, {
     message: "«llegada_desde» no puede ser posterior a «llegada_hasta».",

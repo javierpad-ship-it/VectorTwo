@@ -270,6 +270,7 @@ export function evaluarPagosImportacion(
       proveedor: g.proveedor,
       referencia: g.referencia,
       compra: existente ? { id: existente.id, numero: existente.numero } : null,
+      moneda: encontradas.length > 1 ? null : (existente?.moneda ?? plan?.moneda ?? null),
       filas: g.filas.map((x) => x.fila),
     };
     const omitir = () => compras.push({ ...base, resultado: "pagos_omitidos", forma_pago: null, con_igv_propuesto: false, partes_pagadas: 0 });

@@ -139,7 +139,7 @@ describe("5 · Flujo mensual: la búsqueda se queda con «Quitar filtros» y se 
 
   it("Registro sin cambios: su «Quitar filtros» sigue borrando la búsqueda", () => {
     const r = quitarFiltros("registro", {
-      genero: null, mundo: null, linea: null, etapas: [], grupo: null, sinAprobacion: false, sinFormaPago: false, proveedor: null, origen: null, desde: null, hasta: null,
+      genero: null, mundo: null, linea: null, etapas: [], grupo: null, sinAprobacion: false, formaPago: null, proveedor: null, origen: null, desde: null, hasta: null,
       marca: null, embarque: null, porConfirmar: false, hitosVencidos: false, q: "oc",
     });
     expect(r.q).toBe("");

@@ -51,12 +51,51 @@ export const PUNTOS_GUIA_IMPORTAR: readonly PuntoGuia[] = [
   },
 ];
 
+// ─── 08p E2: la hoja PAGOS ───
+
+export const TITULO_GUIA_PAGOS = "Cómo llenar la forma de pago (hoja PAGOS)";
+/** El encabezado de la sección en la hoja INSTRUCCIONES. */
+export const SECCION_GUIA_PAGOS = "FORMA DE PAGO (HOJA PAGOS)";
+
+export const PUNTOS_GUIA_PAGOS: readonly PuntoGuia[] = [
+  {
+    texto:
+      "Una fila es una parte de pago: una compra con adelanto y dos cuotas lleva tres filas. PROVEEDOR + REFERENCIA dicen de qué compra es, igual que en la hoja COMPRAS.",
+  },
+  {
+    texto:
+      "Sirve también para compras que YA existen y no tienen forma de pago: deja COMPRAS vacía y llena solo PAGOS. En Compras › Pagos comprometidos, el botón Descargar Excel trae la hoja SIN_FORMA_DE_PAGO con esas compras: copia de ahí PROVEEDOR y REFERENCIA y pégalas aquí.",
+  },
+  {
+    texto:
+      "TIPO: ADELANTO, CONTADO o CREDITO. FECHA: el día probable de pago. MONTO: lo que se gira en esa parte, un número en la moneda de la compra (19000 o 19000.50), sin S/ ni US$ y sin porcentajes.",
+  },
+  {
+    texto:
+      "CON_IGV: SI si los montos incluyen el IGV (compras locales) y NO si no. Basta con ponerlo en una fila de la compra. Vacío se propone por la moneda: SI en soles y NO en dólares.",
+  },
+  {
+    texto:
+      "PAGADO_EL: solo para partes que ya se pagaron, con la fecha real. Lo usan el administrador, el planner y el gerente de compras, y la compra tiene que tener la OC emitida. Vacío = por pagar.",
+  },
+  {
+    texto:
+      "Si una fila tiene un error, no entra ninguna parte de esa compra: la previsualización dice cuál es y por qué. Una compra que ya tiene forma de pago no se cambia desde aquí: se edita en su detalle. Volver a subir el mismo archivo no duplica nada.",
+  },
+];
+
+/** Las cinco formas de pago, para la tabla de la pantalla y la de INSTRUCCIONES. */
+export const ENCABEZADO_MODALIDADES_GUIA = ["FORMA DE PAGO", "CÓMO SE ESCRIBE", "EJEMPLO"] as const;
+export const FILAS_MODALIDADES_GUIA: readonly (readonly string[])[] = [
+  ["Adelanto", "Todas las filas de la compra con TIPO ADELANTO", "1 fila: ADELANTO por el total"],
+  ["Contado", "Todas las filas con TIPO CONTADO", "1 fila: CONTADO por el total"],
+  ["Crédito", "Una fila CREDITO por cuota", "3 filas: CREDITO a 30, 60 y 90 días"],
+  ["Adelanto + contado", "Filas ADELANTO y filas CONTADO", "2 filas: ADELANTO del 30 % y CONTADO por el resto"],
+  ["Adelanto + crédito", "Filas ADELANTO y filas CREDITO", "3 filas: ADELANTO del 30 % y dos CREDITO por el resto"],
+];
+
 /** La guía en líneas de texto, como va en la hoja INSTRUCCIONES (una celda por línea): «1. …», y las viñetas con «   - ». */
-export function lineasGuiaImportar(): string[] {
-  const lineas: string[] = [];
-  PUNTOS_GUIA_IMPORTAR.forEach((p, i) => {
-    lineas.push(`${i + 1}. ${p.texto}`);
-    for (const s of p.sub ?? []) lineas.push(`   - ${s}`);
-  });
-  return lineas;
-}
+const enLineas = (puntos: readonly PuntoGuia[]): string[] => puntos.flatMap((p, i) => [`${i + 1}. ${p.texto}`, ...(p.sub ?? []).map((s) => `   - ${s}`)]);
+
+export const lineasGuiaImportar = (): string[] => enLineas(PUNTOS_GUIA_IMPORTAR);
+export const lineasGuiaPagos = (): string[] => enLineas(PUNTOS_GUIA_PAGOS);

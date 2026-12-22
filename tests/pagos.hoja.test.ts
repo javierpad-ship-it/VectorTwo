@@ -166,7 +166,7 @@ describe("R-23 · sin forma de pago", () => {
     const hoja = hojaDe("planner");
     expect(hoja.pagos.some((p) => p.compra.numero === "C-000203")).toBe(false);
     expect(hoja.sin_forma_pago).toEqual([
-      { compra_id: c203.compra.id, numero: "C-000203", numero_oc: null, etapa: "oc_emitida", firme: true, proveedor: "Taller Sur", moneda: "PEN", valor_para_pagar: 2000, mia: false },
+      { compra_id: c203.compra.id, numero: "C-000203", numero_oc: null, etapa: "oc_emitida", firme: true, proveedor: "Taller Sur", referencia: null, referencia_repetida: false, moneda: "PEN", valor_para_pagar: 2000, mia: false },
     ]);
     expect(resumenSinFormaPago(hoja.sin_forma_pago)).toEqual({ total: 1, firmes: 1, sin_oc: 0, valor_firmes: [{ moneda: "PEN", valor: 2000 }] });
     expect(resumenSinFormaPago(hoja.sin_forma_pago, { mias: true, moneda: null }).total).toBe(0);

@@ -308,7 +308,7 @@ describe("QA 10 · «Total» fija a la derecha con sombra en el borde", () => {
     const h = html(createElement(DetallePorProveedor, { bloque: pen, proveedores, meses: v.meses, hoy: HOY, acciones: { onMarcar: () => {}, onDesmarcar: () => {} } }));
     expect(h).toMatch(STICKY);
     expect(h).not.toContain(">Acciones<");
-    expect(fuente("src/app/(app)/compras/pagos/cuadro-pagos.tsx")).toMatch(/<MontoParte p=\{f\.p\}[^>]*clave="total" \/>\s*<AccionesParte p=\{f\.p\} acciones=\{acciones\} \/>/);
+    expect(fuente("src/app/(app)/compras/pagos/cuadro-pagos.tsx")).toMatch(/<MontoParte p=\{f\.p\}[^>]*clave="total" \/>\}?\s*<AccionesParte p=\{f\.p\} acciones=\{acciones\} \/>/);
   });
 
   it("el kit: `fijaDerecha` en `DataTable` con fondo opaco; sin la prop, el marcado no cambia", () => {

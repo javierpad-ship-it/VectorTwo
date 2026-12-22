@@ -7,17 +7,21 @@ import { mensajeError } from "@/lib/formato";
 import { useMisCombinaciones } from "@/lib/responsables/use-mis-combinaciones";
 import { useHojaPagos } from "@/lib/compras/use-compras";
 import { resumenSinFormaPago } from "@/lib/compras/pagos-hoja";
-import { hojaPagosExcel, NOMBRE_HOJA_PAGOS, nombreArchivoPagos } from "@/lib/compras/pagos-excel";
+import { libroPagosExcel, nombreArchivoPagos } from "@/lib/compras/pagos-excel";
 import {
   consultaHojaPagos,
   filtrosDeParametros,
   hayFiltrosHojaPagos,
   HREF_REGISTRO_SIN_FORMA_PAGO,
   leerParametrosHojaPagos,
+  MONEDA_EN_SOLES,
+  parteOriginal,
   quitarFiltrosHojaPagos,
   rotuloParteHoja,
   textoAvisoSinFormaPago,
   textoFiltrosHojaPagos,
+  textoTc,
+  TITULO_EN_SOLES,
   vistaHojaPagos,
   type ParametrosHojaPagos,
   type PartesMarcadas,
@@ -58,18 +62,27 @@ const SIN_MARCAS: PartesMarcadas = new Map();
  * marcan pagado en las compras con OC emitida (`puede_marcar`); solo admin, planner y gerente desmarcan (`puede_desmarcar`). Los filtros viven
  * en la URL y se aplican en el navegador; las cifras salen de `agregarHojaPagos` (la pantalla no suma). Una parte marcada desde aquí queda como
  * «Pagado el …» hasta recargar y deja de sumar al instante.
+ *
+ * E2: «Todo en soles (referencial)» convierte los dólares al tipo de cambio vigente (`tc_usd`; sin él la opción no aparece) en un solo bloque que
+ * lo dice; marcar y desmarcar mandan siempre la parte original. «Mostrar pagados» pide lo pagado en los últimos 12 meses y lo pone en su propia
+ * columna, en gris, fuera de los KPIs y del total.
  */
 export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const search = useSearchParams();
   const pathname = usePathname();
-  const p = useMemo(() => leerParametrosHojaPagos((k) => search.get(k)), [search]);
+  const leidos = useMemo(() => leerParametrosHojaPagos((k) => search.get(k)), [search]);
+  const lectura = useHojaPagos(leidos.pagados);
+  const hoja = lectura.datos;
+  // Sin tipo de cambio vigente, `moneda=soles` de un enlace viejo no tiene efecto: se ve cada moneda en su bloque.
+  const tc = hoja?.tc_usd ?? null;
+  const p = useMemo<ParametrosHojaPagos>(() => (leidos.enSoles && hoja !== null && tc === null ? { ...leidos, enSoles: false } : leidos), [leidos, hoja, tc]);
+  const enSoles = p.enSoles ? tc : null;
+  const conPagados = p.pagados && hoja?.pagados_desde !== undefined;
   const combos = useMisCombinaciones({ id: perfilId, rol });
   const esperaAlcance = necesitaCombinaciones(rol, p.mio) && combos.cargando;
   const { alcance, ofrece } = alcanceInicial(rol, combos.combinaciones.length, p.mio);
   const mias = alcance === "mias";
 
-  const lectura = useHojaPagos();
-  const hoja = lectura.datos;
   // Las marcas de la visita valen para la lectura en la que se hicieron: al releer, la API ya trae la verdad.
   const [marcas, setMarcas] = useState<{ base: HojaPagosApi | null; mapa: PartesMarcadas }>({ base: null, mapa: SIN_MARCAS });
   const marcadas = hoja !== null && marcas.base === hoja ? marcas.mapa : SIN_MARCAS;
@@ -78,8 +91,8 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
   const [descargando, setDescargando] = useState(false);
 
   const filtros = useMemo(() => filtrosDeParametros(p, mias), [p, mias]);
-  const vista = useMemo(() => (hoja ? vistaHojaPagos(hoja, marcadas, filtros) : null), [hoja, marcadas, filtros]);
-  const sinForma = hoja ? resumenSinFormaPago(hoja.sin_forma_pago, { mias, moneda: p.moneda }) : null;
+  const vista = useMemo(() => (hoja ? vistaHojaPagos(hoja, marcadas, filtros, { enSoles, pagados: conPagados }) : null), [hoja, marcadas, filtros, enSoles, conPagados]);
+  const sinForma = hoja ? resumenSinFormaPago(hoja.sin_forma_pago, { mias, moneda: filtros.moneda }) : null;
   const avisoSinForma = sinForma ? textoAvisoSinFormaPago(sinForma) : null;
 
   const cambiar = (c: Partial<ParametrosHojaPagos>, modo: "push" | "replace" = "push") => {
@@ -102,15 +115,17 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
     await lectura.recargar();
   }
 
+  /** En soles, la parte que se ve está convertida: el diálogo y la API usan la original (su moneda y su monto). */
+  const original = (parte: PagoHojaApi): PagoHojaApi => (hoja && parteOriginal(hoja, marcadas, parte.id)) || parte;
   const volverA = dialogo?.tipo === "proveedor" ? dialogo : null;
   const acciones: AccionesParteHoja = {
     onMarcar: (parte) => {
       setMensaje(null);
-      setDialogo({ tipo: "marcar", parte, volver: volverA });
+      setDialogo({ tipo: "marcar", parte: original(parte), volver: volverA });
     },
     onDesmarcar: (parte) => {
       setMensaje(null);
-      setDialogo({ tipo: "desmarcar", parte, volver: volverA });
+      setDialogo({ tipo: "desmarcar", parte: original(parte), volver: volverA });
     },
   };
 
@@ -119,7 +134,8 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
     setDescargando(true);
     setMensaje(null);
     try {
-      await descargarLibro({ [NOMBRE_HOJA_PAGOS]: hojaPagosExcel(vista, textoFiltrosHojaPagos(p, mias)) }, nombreArchivoPagos(hoja.hoy));
+      const textoFiltros = textoFiltrosHojaPagos({ ...p, pagados: conPagados }, mias, enSoles);
+      await descargarLibro(libroPagosExcel({ hoja, vista, textoFiltros, mias, moneda: filtros.moneda, enSoles: enSoles !== null }), nombreArchivoPagos(hoja.hoy));
     } catch (e) {
       setMensaje({ tono: "alerta", texto: `No se pudo generar el Excel: ${mensajeError(e)}` });
     } finally {
@@ -137,7 +153,8 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">{TITULO_HOJA_PAGOS}</h1>
           <IntroPantalla pantalla="compras.pagos" resumen="Lo que falta pagar a los proveedores, mes a mes, según la forma de pago de cada compra.">
-            Cuenta cada parte sin marcar como pagada de las compras no canceladas, en la moneda de la compra (nunca se suman soles con dólares). Firme es
+            Cuenta cada parte sin marcar como pagada de las compras no canceladas, en la moneda de la compra. Soles y dólares no se suman, salvo que elijas
+            «Todo en soles (referencial)», que convierte los dólares al tipo de cambio vigente. Firme es
             lo que tiene OC emitida; lo demás va aparte, en el tono claro del mes, como «sin OC emitida». Vencido es lo que tenía fecha probable anterior
             a hoy y nadie marcó como pagado. Los montos son lo que se gira al proveedor: con IGV en las compras locales que lo llevan.
           </IntroPantalla>
@@ -159,6 +176,12 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
               </Ayuda>
             </span>
             <Switch checked={p.incluirIntercompany} onChange={(v) => cambiar({ incluirIntercompany: v })} label="Incluir intercompany" className="tactil:min-h-11" />
+            <span className="inline-flex items-center gap-1.5">
+              <Switch checked={p.pagados} onChange={(v) => cambiar({ pagados: v })} label="Mostrar pagados" className="tactil:min-h-11" />
+              <Ayuda titulo="Mostrar pagados">
+                Suma una columna en gris con lo pagado en los últimos 12 meses, con su fecha y quién lo marcó. Es solo informativa: no entra en las cifras de arriba ni en el total. Incluye pagos de compras que después se cancelaron.
+              </Ayuda>
+            </span>
           </>
         }
         campos={
@@ -167,13 +190,17 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
               <Input type="search" value={p.q} onChange={(e) => cambiar({ q: e.target.value }, "replace")} placeholder="Proveedor, compra u OC" />
             </Field>
             <Field label="Moneda">
-              <Select value={p.moneda ?? ""} onChange={(e) => cambiar({ moneda: (e.target.value || null) as Moneda | null })}>
-                <option value="">Todas</option>
+              <Select
+                value={p.enSoles ? MONEDA_EN_SOLES : (p.moneda ?? "")}
+                onChange={(e) => cambiar(e.target.value === MONEDA_EN_SOLES ? { enSoles: true, moneda: null } : { enSoles: false, moneda: (e.target.value || null) as Moneda | null })}
+              >
+                <option value="">Todas, por separado</option>
                 {MONEDAS.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
                 ))}
+                {(tc !== null || p.enSoles) && <option value={MONEDA_EN_SOLES}>{TITULO_EN_SOLES}</option>}
               </Select>
             </Field>
             <Field label="Ventana">
@@ -222,6 +249,12 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
         </div>
       )}
 
+      {p.pagados && !conPagados && hoja !== null && lectura.cargando && (
+        <p role="status" className="text-sm text-tinta-suave">
+          Cargando lo pagado…
+        </p>
+      )}
+
       {cargandoPrimera && <EsqueletoTabla columnas={8} etiqueta="Cargando los pagos comprometidos" />}
 
       {vista && !esperaAlcance && vista.bloques.length === 0 && (
@@ -236,18 +269,23 @@ export function PagosPanel({ rol, perfilId }: { rol: Rol; perfilId: string }) {
         vista.bloques.map((b) => (
           <section key={b.moneda} className="space-y-4" aria-labelledby={`pagos-${b.moneda}`} data-bloque-moneda={b.moneda}>
             <h2 id={`pagos-${b.moneda}`} className="text-lg font-semibold">
-              {NOMBRE_MONEDA[b.moneda]}
+              {enSoles ? TITULO_EN_SOLES : NOMBRE_MONEDA[b.moneda]}
             </h2>
+            {enSoles && (
+              <p className="-mt-3 text-sm text-tinta-suave" data-tc-soles="">
+                Los pagos en dólares van convertidos {textoTc(enSoles)}. Se siguen pagando en dólares.
+              </p>
+            )}
             <KpisPagos bloque={b} />
             <div className="hidden space-y-4 md:block" data-vista-pc="">
               <div className="space-y-2">
                 <h3 className="text-base font-semibold">Por mes</h3>
-                <CuadroPorMes bloque={b} meses={vista.meses} />
+                <CuadroPorMes bloque={b} meses={vista.meses} conPagados={vista.conPagados} />
               </div>
-              <DetallePorProveedor key={`${b.moneda}`} bloque={b} proveedores={vista.detalle.get(b.moneda) ?? []} meses={vista.meses} hoy={vista.hoy} acciones={acciones} />
+              <DetallePorProveedor key={`${b.moneda}`} bloque={b} proveedores={vista.detalle.get(b.moneda) ?? []} meses={vista.meses} hoy={vista.hoy} acciones={acciones} conPagados={vista.conPagados} />
             </div>
             <div className="md:hidden" data-vista-celular="">
-              <TarjetasPorMes bloque={b} meses={vista.meses} onAbrirProveedor={(proveedorId) => setDialogo({ tipo: "proveedor", moneda: b.moneda, proveedorId })} />
+              <TarjetasPorMes bloque={b} proveedores={vista.detalle.get(b.moneda)} meses={vista.meses} onAbrirProveedor={(proveedorId) => setDialogo({ tipo: "proveedor", moneda: b.moneda, proveedorId })} />
             </div>
           </section>
         ))}

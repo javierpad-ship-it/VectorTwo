@@ -17,18 +17,23 @@ import { DialogoCancelar } from "@/components/compras/dialogo-cancelar";
 import { AvisoSinFormaPago, ResumenPagosEmitir } from "@/components/compras/dialogo-confirmar-compra";
 import { hrefCompletarFormaPago, SinFormaPagoImportacion, tituloSinFormaPagoImportacion } from "@/components/compras/sin-forma-pago-importacion";
 import {
+  avisoAdelantoTarde,
   avisoPaisIgv,
+  avisosFila,
   borradorInicial,
   calcularPie,
+  chipsFormaPago,
   completarConSaldo,
   elegirModalidad,
   fijarCantidad,
+  filaVacia,
   cambiarFila,
   MENSAJE_SIN_PAGOS,
   muestraChipSinFormaPago,
   pagosMarcados,
   propuestaConIgv,
   textoModalidad,
+  textoModalidadCorta,
   textoPagosAlCancelar,
   textoPie,
   validarPagos,
@@ -38,6 +43,7 @@ import {
 import { aplicadosMasFiltros, consultaCompras, filtrosCompras, hayFiltrosCompras, leerParametrosCompras, PARAMETROS_COMPRAS_VACIOS, quitarFiltrosCompras } from "@/components/compras/vista-compras";
 import { etiquetasRegistro } from "@/components/compras/barra-filtros-compras";
 import { urlCompras } from "@/lib/compras/use-compras";
+import type { ModalidadPago, TipoPago } from "@/lib/compras/tipos";
 import type { CompraApi, FormaPagoApi, PagoApi, VistaPreviaConfirmarApi } from "@/lib/compras/tipos-api";
 import { compraApiC12 } from "./compras.fixture";
 
@@ -277,20 +283,97 @@ describe("Registro: chip y filtro «Sin forma de pago»", () => {
 
   it("`?forma_pago=sin` se lee, se escribe, viaja a la API, cuenta en «Más filtros» y «Quitar filtros» lo suelta", () => {
     const p = leerParametrosCompras((k) => new URLSearchParams("forma_pago=sin").get(k));
-    expect(p.sinFormaPago).toBe(true);
+    expect(p.formaPago).toBe("sin");
     expect(consultaCompras(p)).toBe("forma_pago=sin");
     expect(urlCompras(filtrosCompras(p))).toBe("/api/compras?forma_pago=sin");
     expect(aplicadosMasFiltros(p)).toBe(1);
     expect(hayFiltrosCompras(p)).toBe(true);
-    expect(quitarFiltrosCompras(p).sinFormaPago).toBe(false);
+    expect(quitarFiltrosCompras(p).formaPago).toBeNull();
     expect(etiquetasRegistro(p, { marcas: [], embarques: [], generos: [], mundos: [], lineas: [] }).map((e) => e.texto)).toContain("Sin forma de pago");
-    expect(leerParametrosCompras((k) => new URLSearchParams("forma_pago=otra").get(k)).sinFormaPago).toBe(false);
-    expect(PARAMETROS_COMPRAS_VACIOS.sinFormaPago).toBe(false);
+    expect(leerParametrosCompras((k) => new URLSearchParams("forma_pago=otra").get(k)).formaPago).toBeNull();
+    expect(PARAMETROS_COMPRAS_VACIOS.formaPago).toBeNull();
   });
 
   it("el filtro vive en «Más filtros» como «Forma de pago: Todas · Sin forma de pago»", () => {
     const c = fuente("src/components/compras/barra-filtros-compras.tsx");
     expect(c).toMatch(/<Field label="Forma de pago">[^]*?<option value="">Todas<\/option>[^]*?<option value="sin">Sin forma de pago<\/option>/);
+  });
+});
+
+describe("08p E2 · Registro: los tres filtros, sus chips y la columna «Forma de pago»", () => {
+  const avisoFecha = { codigo: "adelanto_despues_de_llegada" as const, pago_id: "p1", texto: "Un adelanto se paga antes de que llegue la mercadería (llega en dic-26)." };
+  const noCuadra = { codigo: "pagos_no_cuadran" as const, pago_id: null, texto: "Los pagos suman S/ 100.00 y el valor para pagar es S/ 200.00." };
+
+  it("`no_cuadra` y `con_avisos` se leen, viajan a la API y salen como etiqueta con el mismo texto del chip", () => {
+    for (const [f, texto] of [["no_cuadra", "Pagos no cuadran"], ["con_avisos", "Revisar fechas de pago"]] as const) {
+      const p = leerParametrosCompras((k) => new URLSearchParams(`forma_pago=${f}`).get(k));
+      expect(p.formaPago).toBe(f);
+      expect(consultaCompras(p)).toBe(`forma_pago=${f}`);
+      expect(urlCompras(filtrosCompras(p))).toBe(`/api/compras?forma_pago=${f}`);
+      expect(etiquetasRegistro(p, { marcas: [], embarques: [], generos: [], mundos: [], lineas: [] }).map((e) => e.texto)).toEqual([texto]);
+    }
+    const c = fuente("src/components/compras/barra-filtros-compras.tsx");
+    expect(c).toContain('<option value="no_cuadra">Pagos no cuadran</option>');
+    expect(c).toContain('<option value="con_avisos">Revisar fechas de pago</option>');
+  });
+
+  it("los chips salen en la tabla y en la tarjeta; una compra puede llevar los dos; nunca en una cancelada", () => {
+    const f = forma({ cuadre: "no_cuadra", avisos: [avisoFecha, noCuadra] });
+    expect(chipsFormaPago({ estado: "confirmada", forma_pago: f }).map((c) => c.id)).toEqual(["no_cuadra", "con_avisos"]);
+    expect(chipsFormaPago({ estado: "confirmada", forma_pago: f })[1].ayuda).toContain("Un adelanto se paga antes");
+    expect(chipsFormaPago({ estado: "cancelada", forma_pago: f })).toEqual([]);
+    expect(chipsFormaPago({ estado: "confirmada", forma_pago: forma() })).toEqual([]);
+    const h = html(createElement(ListaCompras, { compras: [conPagos({ forma_pago: f })], enlace: () => "#" }));
+    expect(h.match(/data-chip-pagos-no-cuadran/g)?.length).toBe(2);
+    expect(h.match(/data-chip-fechas-pago/g)?.length).toBe(2);
+  });
+
+  it("la modalidad corta: «Crédito 3», «Adel. + créd. 1+2», «Adel. + cont.», «Contado»", () => {
+    const m = (modalidad: ModalidadPago, adelanto: number, contado: number, credito: number) => textoModalidadCorta({ modalidad, partes: { adelanto, contado, credito } });
+    expect(m("credito", 0, 0, 3)).toBe("Crédito 3");
+    expect(m("credito", 0, 0, 1)).toBe("Crédito");
+    expect(m("adelanto_credito", 1, 0, 2)).toBe("Adel. + créd. 1+2");
+    expect(m("adelanto_contado", 1, 1, 0)).toBe("Adel. + cont.");
+    expect(m("contado", 0, 1, 0)).toBe("Contado");
+    expect(textoModalidadCorta(null)).toBeNull();
+    expect(html(createElement(ListaCompras, { compras: [conPagos()], enlace: () => "#" }))).toContain("Forma de pago");
+  });
+});
+
+describe("08p E2 · avisos de fecha bajo cada parte (§5.3)", () => {
+  const llegadas = { desde: "2026-12", hasta: "2026-12" };
+  const fila = (tipo: TipoPago, fecha: string, pagada: { el: string; por: string | null } | null = null) => ({ tipo, fecha, pagada });
+
+  it("el editor avisa contra la fecha de la compra y las llegadas, sin repetir en una parte pagada ni con la fecha a medio escribir", () => {
+    const c = { fecha_compra: "2026-11-01", llegadas };
+    expect(avisosFila(fila("adelanto", "2027-01-05"), "2026-11-10", c)).toEqual(["Un adelanto se paga antes de que llegue la mercadería (llega en dic-26)."]);
+    expect(avisosFila(fila("credito", "2026-10-20"), "2026-10-01", c)).toEqual(["Es anterior a la fecha de la compra."]);
+    expect(avisosFila(fila("adelanto", "2027-01-05", { el: "2027-01-05", por: null }), "2026-11-10", c)).toEqual([]);
+    expect(avisosFila(fila("adelanto", ""), "2026-11-10", c)).toEqual([]);
+    expect(avisosFila(fila("adelanto", "2027-01-05"), "2026-11-10", { fecha_compra: "", llegadas: null })).toEqual([]);
+    // No bloquea: la fila con aviso se guarda igual.
+    const b = { ...borradorInicial("USD"), modalidad: "adelanto" as const, filas: [{ ...filaVacia("adelanto", "a"), fecha: "2027-01-05", monto: "100" }] };
+    expect(validarPagos(b, 100, "2026-11-10").cuerpo).not.toBeNull();
+  });
+
+  it("un adelanto posterior a un crédito avisa una vez, para toda la compra", () => {
+    const con = (a: string, c: string) => ({ filas: [{ ...filaVacia("adelanto", "a"), fecha: a }, { ...filaVacia("credito", "c"), fecha: c }] });
+    expect(avisoAdelantoTarde(con("2027-02-01", "2027-01-01"))).toContain("adelanto después");
+    expect(avisoAdelantoTarde(con("2027-01-01", "2027-02-01"))).toBeNull();
+    expect(avisoAdelantoTarde(con("", "2027-02-01"))).toBeNull();
+  });
+
+  it("en el detalle, cada aviso de parte va en su parte y abajo solo quedan los de la compra", () => {
+    const id = PAGOS_CREDITO[0].id;
+    const avisos = [
+      { codigo: "credito_lejos_de_llegada" as const, pago_id: id, texto: "Queda a más de 180 días de la última llegada." },
+      { codigo: "costo_incompleto" as const, pago_id: null, texto: "1 línea sin costo: no se puede comprobar que los pagos cuadren." },
+    ];
+    const h = html(createElement(TarjetaFormaPago, { compra: conPagos({ forma_pago: forma({ avisos }) }) }));
+    // Tabla y tarjeta del celular.
+    expect(h.match(/data-aviso-parte="credito_lejos_de_llegada"/g)?.length).toBe(2);
+    expect(h.match(/Queda a más de 180 días/g)?.length).toBe(2);
+    expect(h.match(/1 línea sin costo/g)?.length).toBe(1);
   });
 });
 
