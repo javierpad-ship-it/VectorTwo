@@ -1,11 +1,11 @@
 # 08q · Proformas y Compras por viaje
 
-> **Estado (2026-12-23): especificación del `arquitecto` (opus), ajustada tras la revisión del `arquitecto-revisor` y una comparación del costo en soles con COTBV (T0b). La E1 está construida, con las correcciones de QA (§17 a §19); la E0, la E2 y la E3, no.** Reemplaza a [08d §4](08d-paridad-cotbv.md) (P1) y a lo que 08c decía de proformas (§2.6, §2.7, §3.4 y §4.5, reglas R18 a R23 y R25). La Galería y el Directorio (P2) siguen en 08d §5.1.
+> **Estado (2026-12-23): E1 construida como `0.41.0 · Proformas`, sin publicar hasta que Javier la vea; falta el hito BL (§10.1 y sección BL de `docs/pruebas/cowork-checklist.md`). La E0, la E2 y la E3 no están construidas: esperan respuestas y permisos de Javier (§1.1 y §15).** Lo que la construcción cambió respecto de la especificación está en §17 a §19. Especificación del `arquitecto`, ajustada tras la revisión del `arquitecto-revisor` y una comparación del costo en soles con COTBV (T0b). Reemplaza a [08d §4](08d-paridad-cotbv.md) (P1) y a lo que 08c decía de proformas (§2.6, §2.7, §3.4 y §4.5, reglas R18 a R23 y R25). La Galería y el Directorio (P2) siguen en 08d §5.1.
 >
 > - **Por qué ahora.** Javier quiere dejar COTBV. Las proformas y las compras por viaje son lo que más usa allí.
 > - **Base:** rama `proformas-08d` sobre la `0.40.1 · Pagos`. Las citas de archivo y línea son de ese árbol.
 > - **Cuatro entregas, en este orden:** E1 (Compras por viaje e interna), E0 (datos de COTBV), E2 (externa y PDF) y E3 (precios). **Solo la E1 se construye sin esperar a Javier.** Se llama E0 porque alimenta a la E2, no porque vaya primero.
-> - **Numeración prevista:** E1 `0.41.0 · Proformas`, E2 `0.41.1 · Proformas`; hito **BL**; decisiones **590 a 608** (la última registrada es la 589). La migración `0068`, si sigue libre, la toma la E0. Commits `M8:`; sin «M8» en el nombre de la versión (`tests/ux10.textos.test.ts`).
+> - **Numeración:** E1 `0.41.0 · Proformas` (construida), E2 `0.41.1 · Proformas` (prevista); hito **BL**; decisiones **590 a 608**, de las que están registradas en `docs/DECISIONES.md` las de la E1 (§13), más las **609 a 612**, que nacieron al construir. La migración `0068`, si sigue libre, la toma la E0. Commits `M8:`; sin «M8» en el nombre de la versión (`tests/ux10.textos.test.ts`).
 > - **Sin datos reales.** Proveedores, viajes, marcas y cifras de los ejemplos son inventados. Lo medido en producción no va en esta ficha: solo lo que el diseño necesita, sin cifras.
 
 ## 1. Objetivo
@@ -602,9 +602,9 @@ Leer COTBV para armar la vista previa no escribe nada y puede hacerse antes.
 - [ ] Los cuatro roles entran y descargan. La respuesta no trae contactos, notas ni pagos.
 - [ ] Con 2 500 líneas llegan todas a la pantalla y al Excel, y la API tarda menos de 2 s en local.
 - [ ] A 390 px nada se sale de la pantalla y el título de cada tarjeta es género y línea.
-- [ ] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` pasan.
+- [x] `npm run lint`, `npx tsc --noEmit`, `npx vitest run` y `npm run build` pasan (al cerrar, 2026-12-23).
 
-**Javier, con sus datos**
+**Javier, con sus datos** (paso a paso, en la sección BL del checklist)
 
 - [ ] Un viaje al que no le había llegado nada antes de la carga inicial, contra COTBV: las unidades por proveedor deben **coincidir**.
 - [ ] Un viaje que ya había recibido parte, contra COTBV: debe salir con **menos**, por §2.4. Si sale igual o con más, avisar.
@@ -681,7 +681,7 @@ Una prueba estática comprueba que ningún archivo de la externa (`externa*.ts`,
 
 ## 13. Decisiones propuestas
 
-Las registra el `documentador` al cerrar cada entrega. Con la E1: 590 a 596 y 602 a 605. Con la E0: 606 y 607. Con la E2: 597 a 601 y la **90** (reservada: externa de un solo proveedor). La **89** (reservada) se cierra con la 592.
+**Registradas con la E1 (2026-12-23):** 590 a 596 y 602 a 605; la **89** (reservada) quedó cerrada con la 592. Al construir se sumaron la 609 (agrupación vigente de la marca, §17), la 610 (una cifra se ve entera o no se ve, §19), la 611 (el detalle del viaje conserva sus unidades originales, §19) y la 612 (un viaje por enlace no cambia el activo, §18). **Siguen propuestas**, y las registra el `documentador` al cerrar su entrega: con la E0, 606 y 607; con la E2, 597 a 601 y la **90** (reservada: externa de un solo proveedor); la 608, solo si Javier confirma.
 
 - **590 · Cuatro entregas: E1, E0, E2 y E3.** Solo la E1 se construye sin Javier.
 - **591 · «Compras por viaje» es una pestaña de Proformas**, sin entrada propia en el menú. *Vetable.*
@@ -776,7 +776,7 @@ E1, pantallas (T2). Lo que la ficha no decía o se hizo distinto:
 | 10 | «Proforma del viaje» no sale en un viaje cancelado | Ahí el detalle ya no ofrece acciones |
 | 11 | Se tocó también `tests/ux3.menu.test.ts`, que no está en §12.1 | Lleva la lista cerrada del menú por rol y su conteo: Compras pasa de 8 a 9 entradas |
 
-El rótulo «Sin viaje (locales)» sigue escrito en `08b` (§4 y el hito de §11.4) y en `docs/pruebas/cowork-checklist.md`: lo corrige el `documentador` en la T4.
+El rótulo anterior, «Sin viaje» con «locales» entre paréntesis, se corrigió al cerrar la E1 en `08b` (§4 y el hito de §11.4) y en `docs/pruebas/cowork-checklist.md`.
 
 ## 19. Desvíos de la construcción · correcciones de QA
 

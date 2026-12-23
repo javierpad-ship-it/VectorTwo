@@ -439,7 +439,7 @@ Se adelanta porque al arrancar habrá más de 15 viajes y embarques abiertos. **
 
 **Menú** (`nav.ts`, sección Compras, `TODOS`): Huecos · Flujo mensual · Compras · **Viajes y embarques** (`/compras/agrupadores`). La 08c añade sus entradas en la misma sección.
 
-**Barra de viaje activo** en Compras y en Viajes y embarques: «Todos», «Sin viaje (locales)» y viajes abiertos y cerrados. Texto: «Las listas de Compras y de Viajes y embarques muestran solo este viaje».
+**Barra de viaje activo** en Compras y en Viajes y embarques: «Todos», «Sin viaje» y viajes abiertos y cerrados (hasta la `0.41.0 · Proformas` decía «Sin viaje» con «locales» entre paréntesis; se quitó porque también hay compras del exterior sin viaje, decisión 604). Texto: «Las listas de Compras y de Viajes y embarques muestran solo este viaje»; desde la `0.41.0` nombra también la Proforma interna.
 
 **Qué ve cada rol**: los tres ven los botones de §0.3 que les corresponden. Cerrar, reabrir y cancelar, y volver a en tránsito, solo admin y planner. El comprador abre con «Mis embarques» activo si es responsable de alguno. Los costos se ven como en Compras (decisión pendiente de la ficha 08 §0.16).
 
@@ -678,7 +678,7 @@ Auditoría de `seguridad` (sonnet) y revisión de QA: corregidos **A1 y A2** (bl
 Antes: algunas compras confirmadas (de la carga inicial o a mano), un usuario comprador de prueba y, para el importador, la lista de viajes y embarques abiertos. Con 0 planners, cerrar y cancelar las prueba el admin.
 
 **Integración en Compras (los nueve puntos de la pantalla de Compras).**
-1. [ ] En `/compras/registro` la barra de **viaje activo** ofrece «Todos», «Sin viaje (locales)» y los viajes (los cerrados al final y marcados); al elegir uno, la lista muestra solo sus compras y la barra lo recuerda al recargar. Elegir «Todos» devuelve todo.
+1. [ ] En `/compras/registro` la barra de **viaje activo** ofrece «Todos los viajes», «Sin viaje» y los viajes (los cerrados al final y marcados); al elegir uno, la lista muestra solo sus compras y la barra lo recuerda al recargar. Elegir «Todos» devuelve todo.
 2. [ ] La lista tiene columnas de **Viaje** y **Embarque**, y un filtro por embarque.
 3. [ ] En el detalle de una compra se lee «Viaje: 261101 · Proveedor Norte» con **Cambiar** (o «Asignar a viaje…» si no tiene) y, por entrega, los chips `Embarque … · P … · N u` y «N u sin embarque».
 4. [ ] **Cambiar viaje** lista los viajes; uno cerrado avisa «está cerrado: igual se registra» y se guarda; el historial de la compra lo registra.

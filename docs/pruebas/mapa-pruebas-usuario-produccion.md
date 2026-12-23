@@ -1,7 +1,16 @@
 # Mapa de pruebas de usuario · Vector 2 en producción
 
 - **URL:** https://vectortwo.up.railway.app
-- **Versión esperada:** al pie del menú se lee **`v0.40.1 · Pagos`** (desde su publicación; antes `v0.40.0 · Pagos`, `v0.39.2 · Sin OC`, `v0.39.1 · Sin OC`, `v0.39.0 · Importador`, `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Antes de empezar: la `0.41.0 · Proformas` está construida y sin publicar.** Hasta que Javier la publique, en producción se lee `v0.40.1 · Pagos`: esa es la versión esperada en GEN-01, GEN-02 y §7, Compras tiene 8 entradas (sin «Proformas»), y PRF-01 a PRF-05 y XLS-20 van como **⏭ no ejecutada (sin publicar)**.
+- **Versión esperada:** al pie del menú se lee **`v0.41.0 · Proformas`** (desde su publicación; antes `v0.40.1 · Pagos`, `v0.40.0 · Pagos`, `v0.39.2 · Sin OC`, `v0.39.1 · Sin OC`, `v0.39.0 · Importador`, `v0.38.1 · Temporada`, `v0.38.0 · Embarques`, `v0.37.2 · Fechas`, `v0.37.1 · Selección`, `v0.37.0 · Necesidades`, `v0.36.0 · SEG 1`, `v0.35.9 · Arreglos`, `v0.35.8 · Búsqueda`, `v0.35.7 · Contactos`, `v0.35.6 · UX 12`, `v0.35.5 · UX 10`, `v0.35.4 · UX 9`, `v0.35.3 · REND 1`, `v0.35.2 · UX 8`, `v0.35.1 · M7`, que solo cambió comas decimales por puntos en cifras visibles, `v0.35.0 · M7`, `v0.34.1 · M16` y `v0.34.0 · M16`).
+- **Qué cambió en la 0.41.0 · Proformas** (una pantalla nueva y dos detalles de Viajes y embarques; ninguna cifra de las demás pantallas cambia):
+  - **Menú:** Compras suma «Proformas» (`/compras/proformas`) después de «Viajes y embarques», para los cuatro roles (§3.1: Compras pasa de 8 a 9 entradas).
+  - **Pantalla nueva `/compras/proformas`**, solo lectura: pestañas «Compras por viaje» y «Proforma interna», filtros en la URL y «Descargar Excel». No tiene ningún botón que escriba. Pruebas nuevas **PRF-01 a PRF-05** y **XLS-20**.
+  - **Viajes y embarques:** el detalle de un viaje no cancelado trae «Proforma del viaje» y, si hay unidades canceladas, una frase que explica por qué las dos pantallas no suman igual.
+  - **Viaje activo:** la opción «Sin viaje» ya no lleva «locales» entre paréntesis, y la ayuda nombra la Proforma interna.
+  - **El hito con Javier**, comparando con COTBV y con el Registro, es la sección BL de `docs/pruebas/cowork-checklist.md`.
+  - **Pruebas automáticas nuevas** (vitest, no las corre este mapa): `tests/proformas.reglas.test.ts`, `proformas.handlers.test.ts`, `proformas.estatico.test.ts`, `proformas.excel.test.ts` y `proformas.pantalla.test.ts`.
+  - **Cambiadas:** GEN-01, GEN-02, GEN-03 (totales de §3.1), VYE-02, VYE-05 y la versión de §7. **Ya no aplica** ninguna prueba. Si una corrida empezó en la `0.40.1`, repetir esas y hacer PRF-01 a PRF-05 y XLS-20.
 - **Qué cambió en la 0.40.1 · Pagos** (el importador de compras, Registro, el detalle, Pagos comprometidos y el correo a SA; ninguna cifra de unidades cambia):
   - **Importador:** la plantilla trae la hoja `PAGOS` y la guía «Cómo llenar la forma de pago (hoja PAGOS)»; un archivo solo con `PAGOS` completa la forma de pago de compras que ya existen. Este mapa no sube archivos.
   - **Pagos comprometidos:** Moneda suma «Todo en soles (referencial)» y «Todas» pasa a «Todas, por separado»; interruptor «Mostrar pagados», con la columna gris «Pagado (últimos 12 meses)»; el Excel trae tres hojas: `PAGOS`, `POR_MES` y `SIN_FORMA_DE_PAGO`. El aviso de compras sin forma de pago baja a medida que se completan.
@@ -151,6 +160,7 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 | Compras | Registro de compras | `/compras/registro` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Pagos comprometidos | `/compras/pagos` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Viajes y embarques | `/compras/agrupadores` | ✔ | ✔ | ✔ | ✔ |
+| Compras | Proformas | `/compras/proformas` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Fotos | `/compras/fotos` | ✔ | ✔ | ✔ | ✔ |
 | Compras | Proveedores | `/compras/proveedores` | ✔ | ✔ | ✔ | ✔ |
 | Planificación · Decidir | Mesa de decisión anual | `/planificacion/mesa` | ✔ | ✔ | — | ✔ |
@@ -177,10 +187,10 @@ Inicio va fijo arriba; debajo, los bloques plegables «Compras», «Planificaci�
 
 | Rol | Bloques y entradas | Bloques del menú desplegados la primera vez (todos los roles entran en Inicio, `/`) |
 |---|---|---|
-| A | Compras 8, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
-| P | Compras 8, Planificación 8 y Maestros 8 | Planificación |
-| C | Compras 8 y Maestros 3 (sin subtítulo) | Compras |
-| G | Compras 8, Planificación 8, Maestros 8 y Administración 2 | Compras |
+| A | Compras 9, Planificación 8, Maestros 8 y Administración 3 | Compras y Planificación |
+| P | Compras 9, Planificación 8 y Maestros 8 | Planificación |
+| C | Compras 9 y Maestros 3 (sin subtítulo) | Compras |
+| G | Compras 9, Planificación 8, Maestros 8 y Administración 2 | Compras |
 
 **Rutas que no están en el menú pero se pueden abrir:**
 - `/acerca` (los cuatro roles, desde la versión del pie);
@@ -211,7 +221,7 @@ Solo con roles rechazados: con uno permitido trae datos reales y **no se abre**.
 
 1. **Preparación** (§2) y **GEN** (menú, versión y sesión).
 2. **ACC** con cada rol disponible.
-3. **Lectura por módulo**, en este orden: INI → HUE → FLU → NEC → REG → PAG → VYE → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
+3. **Lectura por módulo**, en este orden: INI → HUE → FLU → NEC → REG → PAG → VYE → PRF → FOT → PRV → PRO → MES → SEG → DIR → CUR → MBA → VST → MAE → ADM.
 4. **XLS** (descargas; solo lectura).
 5. **SALTAR EN PRODUCCIÓN**: solo mirar si el botón está, sin pulsarlo.
 6. **ESC** (§6), de ESC-01 a ESC-04, deshaciendo cada una antes de la siguiente.
@@ -230,7 +240,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** cualquiera (repetir con cada rol disponible)
 - **Pantalla:** menú lateral (cualquier ruta)
 - **Pasos:** 1) Abrir Inicio. 2) Mirar el pie del menú lateral.
-- **Resultado esperado:** se lee `v0.40.1 · Pagos`. Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
+- **Resultado esperado:** se lee `v0.41.0 · Proformas` (o la anterior, si todavía no se publicó: ver el inicio). Junto a la versión aparecen el nombre del usuario, la etiqueta del rol, «Mi cuenta» (con ícono) y «Cerrar sesión», cada uno en una sola línea. Si la versión es otra, **detener todo** y avisar.
 - **Tipo:** SOLO LECTURA
 
 #### GEN-02 · «Acerca de Vector2» desde la versión
@@ -238,7 +248,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Pantalla:** pie del menú → `/acerca`
 - **Pasos:** 1) Pulsar la versión del pie. 2) Leer el título y la primera línea.
 - **Resultado esperado:**
-  - abre «Acerca de Vector2», con el texto «Versión 0.40.1 · Pagos. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
+  - abre «Acerca de Vector2», con el texto «Versión 0.41.0 · Proformas. Vector2 se está construyendo módulo por módulo; este es el estado de los módulos.» y la tarjeta «Fase 1 · Cimientos y maestros»;
   - con A, P o G aparece además «Fase 2 · Datos de venta y planificación»; con C no aparece;
   - ninguna entrada del menú queda marcada.
 - **Tipo:** SOLO LECTURA
@@ -897,7 +907,7 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** P
 - **Pantalla:** Viajes y embarques
 - **Pasos:** 1) Abrir un embarque y volver con «Volver a los embarques». 2) Abrir un viaje y volver con «Volver a los viajes».
-- **Resultado esperado:** los dos cargan sin error. **No se pulsan** «Editar», «Cerrar viaje», «Cancelar viaje» ni la acción de fechas.
+- **Resultado esperado:** los dos cargan sin error. **No se pulsan** «Editar», «Cerrar viaje», «Cancelar viaje» ni la acción de fechas. Desde la 0.41.0, en el detalle de un viaje no cancelado aparece «Proforma del viaje» y, si tiene unidades canceladas, la frase «Este viaje tiene … canceladas…» debajo de los botones.
 - **Tipo:** SOLO LECTURA
 
 #### VYE-03 · Por cerrar
@@ -925,8 +935,55 @@ Si falta tiempo, se recorta por el final; nunca ACC ni INI.
 - **Rol:** C o P
 - **Pantalla:** barra «Viaje activo»
 - **Pasos:** 1) Anotar el viaje activo. 2) Elegir otro. 3) Volver al original.
-- **Resultado esperado:** el filtro de la lista cambia. Es una preferencia de este navegador.
+- **Resultado esperado:** el filtro de la lista cambia. Es una preferencia de este navegador. Desde la 0.41.0, la opción para lo que no tiene viaje dice «Sin viaje», a secas.
 - **Tipo:** SOLO LECTURA. No cambia datos compartidos; **dejarlo como estaba**.
+
+### PRF · Compras › Proformas (nueva en 0.41.0)
+
+Toda el área es de lectura: la pantalla no tiene botones que escriban. En el informe no se copian importes, proveedores ni marcas.
+
+#### PRF-01 · Compras por viaje
+- **Rol:** P (repetir con C)
+- **Pantalla:** `/compras/proformas` · «Proformas»
+- **Pasos:** 1) Abrir. 2) Leer los bloques «En viajes» y «Sin viaje». 3) Abrir un viaje del cuadro. 4) Cambiar «Agrupar por» a «Proveedor» y abrir uno.
+- **Resultado esperado:**
+  - abre en la pestaña «Compras por viaje», sin aplicar el viaje activo;
+  - cada bloque dice compras, líneas, unidades, «Total US$», «Total S/» y «De ello, sin OC»; una moneda sin líneas dice «—» y ningún total junta las dos;
+  - un viaje se abre en sus proveedores y un proveedor, en sus viajes; el pie «Total» es el mismo con las dos agrupaciones; «Sin viaje» va al final;
+  - si hay compras de la carga inicial, una nota lo dice; si hay costos en soles, un aviso dice «El costo en soles se muestra como se registró; falta confirmar qué incluye.».
+- **Tipo:** SOLO LECTURA
+
+#### PRF-02 · Proforma interna
+- **Rol:** P (repetir con C)
+- **Pantalla:** Proformas › «Proforma interna»
+- **Pasos:** 1) Desde el cuadro, pulsar «Ver líneas» de una fila. 2) Volver con «Atrás». 3) Abrir la pestaña «Proforma interna» y, si aparece, pulsar «Ver todos los viajes». 4) Pulsar «Ver 100 más». 5) Desplazar la tabla de lado.
+- **Resultado esperado:**
+  - «Ver líneas» abre la interna con ese viaje o proveedor, y «Atrás» vuelve al cuadro con lo que estaba abierto;
+  - arriba dice «N de M líneas»; cada fila lleva a la derecha su total y, debajo, las unidades por el costo registrado o «Sin costo»;
+  - «Ver 100 más» agrega filas sin cambiar los totales del pie;
+  - ninguna cifra se ve cortada; no hay columnas de PVP, CV ni margen.
+- **Tipo:** SOLO LECTURA. En la barra «Viaje activo» **no elegir otro viaje**: cambia la preferencia (eso es VYE-05).
+
+#### PRF-03 · Filtros y enlace
+- **Rol:** P
+- **Pantalla:** Proformas, las dos pestañas
+- **Pasos:** 1) Elegir un proveedor. 2) Escribir en «Buscar». 3) En «Más filtros», poner «Comprado desde» posterior a «Comprado hasta» y luego corregirlo. 4) Apagar «Incluir compras sin OC». 5) Recargar. 6) «Quitar filtros».
+- **Resultado esperado:** con las fechas al revés bajo el campo se lee que «Hasta» es anterior a «Desde»; cada filtro queda en la URL y sigue al recargar; con el interruptor apagado, «De ello, sin OC» dice «—»; «Quitar filtros» los limpia y conserva la búsqueda.
+- **Tipo:** SOLO LECTURA
+
+#### PRF-04 · Desde el detalle de un viaje
+- **Rol:** P o C
+- **Pantalla:** Viajes y embarques › un viaje › «Proforma del viaje»
+- **Pasos:** 1) Abrir un viaje que no sea el activo. 2) Pulsar «Proforma del viaje». 3) Pulsar «Volver al viaje activo».
+- **Resultado esperado:** abre la proforma interna de ese viaje con «Tu viaje activo no cambió.»; al volver, la lista usa el viaje activo de siempre.
+- **Tipo:** SOLO LECTURA
+
+#### PRF-05 · Celular
+- **Rol:** C
+- **Pantalla:** Proformas, a 375 px o en el celular
+- **Pasos:** 1) Recorrer las dos pestañas. 2) Abrir «Por proveedor» en una tarjeta de viaje y «Ver más» en una de línea.
+- **Resultado esperado:** todo son tarjetas, sin scroll horizontal; los dos totales van en renglones separados; el título de cada línea es género y línea, o «Lote al barrer».
+- **Tipo:** SOLO LECTURA
 
 ### FOT · Compras › Fotos
 
@@ -1377,6 +1434,7 @@ Todas son **SOLO LECTURA**. En cada una: el botón pasa a «Preparando Excel…�
 | XLS-17 | P | Viajes y embarques › «Importar» › el botón de plantilla | `plantilla-agrupadores.xlsx` | la cabecera de la plantilla |
 | XLS-18 | P y C | Necesidades de compra › «Descargar Excel» (nueva en 0.37.0) | `necesidades-imi-6.0-3.0-aaaammdd.xlsx` (con los valores de objetivo y reposición vigentes) | `Resumen` (celdas amarillas «Objetivo» y «Reposicion», totales arriba), `Flujo` (un bloque por línea con la fila amarilla «Ajuste»), `Llegadas` (con C, las de otras GM como «Otras líneas») y `Por agrupación`; ninguna celda con `#DIV/0!` y nada pide «reparar» al abrir. Desde la 0.38.1, Resumen trae además las celdas amarillas `AgotarOn`, `FinVerano`, `FinInvierno` y `ObjetivoFuera` (en `B1:B12` con «Objetivo» y «Reposicion») y la columna «Temporada» al final, y cada bloque de Flujo su código de temporada editable |
 | XLS-19 | P y C | Pagos comprometidos › «Descargar Excel» (nueva en 0.40.0) | `pagos-comprometidos-aaaa-mm-dd.xlsx` | `PAGOS`: la primera fila dice la fecha y los filtros aplicados; la segunda, las columnas «Proveedor», «Compra», «OC» («—» si no tiene número), «Etapa», «Firme o sin OC emitida», «Tipo», «Parte», «Fecha probable», «Mes», «Monto», «Moneda», «Pagos con IGV», «Estado», «Registrada por» y «Avisos». Mientras ninguna compra tenga forma de pago, solo esas dos filas. Desde la 0.40.1, además `POR_MES` (por proveedor y mes, con un total por moneda) y `SIN_FORMA_DE_PAGO` (`PROVEEDOR`, `REFERENCIA`, `COMPRA`, `N.º DE OC`, `OC EMITIDA`, `MONEDA`, `VALOR SIN IGV`, `CÓMO COMPLETARLA`); con «Todo en soles», `PAGOS` suma «Monto en soles (referencial)», y con «Mostrar pagados», «Pagado el» y «Marcado por» |
+| XLS-20 | P y C | Proformas › «Descargar Excel» desde cada pestaña (nueva en 0.41.0) | `compras-por-viaje-aaaa-mm-dd.xlsx` y `proforma-interna-aaaa-mm-dd.xlsx` | `COMPRAS` (una fila por línea, 21 columnas, con «Costo registrado», «Total US$» y «Total S/» por separado), `POR_VIAJE`, `POR_PROVEEDOR` y `FILTROS` (fecha, pantalla, filtros aplicados y notas). Cada hoja empieza con su encabezado, sin filas de total |
 
 ---
 
@@ -1465,7 +1523,7 @@ Se hacen **al final**, una por una, con el prefijo «PRUEBA» y deshaciendo cada
 
 ```
 # Informe de pruebas de usuario · Vector 2 producción
-Fecha · versión al pie (¿v0.40.1 · Pagos?) · roles probados (A/P/C/G) · dispositivos
+Fecha · versión al pie (¿v0.41.0 · Proformas?) · roles probados (A/P/C/G) · dispositivos
 Veredicto: VERDE / ÁMBAR / ROJO
 
 ## Resumen por área
@@ -1490,7 +1548,7 @@ Veredicto: VERDE / ÁMBAR / ROJO
 ```
 
 **Severidad.**
-- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.40.1 · Pagos`.
+- **Bloqueante:** un rol abre lo que §3 le niega, un 500, una escritura sin deshacer o una versión distinta de `0.41.0 · Proformas` (o de la anterior, si todavía no se publicó).
 - **Importante:** una pantalla del menú que no carga, un Excel que no baja o le faltan hojas, o cifras que no cuadran entre Inicio, la Mesa y el Flujo.
 - **Menor:** textos, tiempos de más de 3 s, desbordes en el celular o decimales con coma.
 

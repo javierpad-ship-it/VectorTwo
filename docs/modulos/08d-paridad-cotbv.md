@@ -134,7 +134,7 @@ De las 11 que faltan, **8 ya están especificadas** y solo hay que construirlas:
 
 ## 4. Entrega P1 · Proformas y Compras por viaje (detalle para construir)
 
-> **Reemplazada el 2026-12-23 por la ficha [08q · Proformas y Compras por viaje](08q-proformas-y-compras-por-viaje.md)**, que es la que se construye. Lo de abajo queda como historial (versión `0.20.0`). Cambios principales: sin migración ni tabla `parametros_precio` (M15 ya guarda factor, TC e IGV), dos rutas en lugar de una, y PVP, CV y margen en espera de saber qué incluye el costo en soles. Las preguntas 2, 7 y 8 de §8 siguen en 08q §14, con su defecto.
+> **Reemplazada el 2026-12-23 por la ficha [08q · Proformas y Compras por viaje](08q-proformas-y-compras-por-viaje.md)**, que es la vigente. Lo de abajo queda como historial (versión `0.20.0`). **Estado:** la E1 de 08q está construida como `0.41.0 · Proformas`, sin publicar hasta que Javier la vea. De la matriz de §2 cubre la fila 36 y, sin PVP ni CV, las filas 30, 34 y 35; siguen faltando la 22, la 32 y la 33 (E2 y E3 de 08q), y la 31 ya no aplica. Cambios principales: sin migración ni tabla `parametros_precio` (M15 ya guarda factor, TC e IGV), dos rutas en lugar de una, y PVP, CV y margen en espera de saber qué incluye el costo en soles. De las preguntas de §8, la 2 se resolvió con su defecto (decisión 591, vetable), la 7 sigue en 08q §15 (pregunta 5) y la 8 ya no se hace: no hay parámetros de precio propios (decisión 592), y de dónde sale el PVP es la pregunta 6 de 08q.
 
 ### 4.1 Alcance
 

@@ -2,6 +2,45 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.41.0 · Proformas — 2026-12-23 (construida, sin publicar hasta que Javier la vea)
+
+Ficha 08q (M8), primera entrega (E1). Javier quiere dejar COTBV, y lo que más usa allí son las compras por viaje y la proforma. Esta versión trae a Vector2 la consulta: qué se compró en cada viaje, a quién, cuánto y a qué costo, con su Excel. **Todavía no reemplaza la proforma de COTBV**; abajo se dice qué falta y por qué. Versión menor porque trae ruta y pantalla nuevas. Solo lee: no cambia ninguna compra. Decisiones 590 a 596, 602 a 605 y 609 a 612; hito: sección BL del checklist, pendiente.
+
+### Cambios visibles
+
+- **Compras › «Proformas»**, entrada nueva del menú después de «Viajes y embarques», para los cuatro roles. Tiene dos pestañas.
+- **Pestaña «Compras por viaje».**
+  - Dos bloques separados, **«En viajes»** y **«Sin viaje»**, cada uno con sus compras, líneas, unidades, total en dólares, total en soles y cuánto de ello es de compras sin OC.
+  - Un cuadro que se agrupa **por viaje o por proveedor**. Cada fila se abre: un viaje muestra sus proveedores y un proveedor, sus viajes. «Ver líneas» lleva al detalle de esa fila.
+- **Pestaña «Proforma interna».** Una fila por línea de compra: proveedor, viaje, compra y OC, producto, marca, tallas, llegada y total, con las unidades y el costo de donde sale. Abre con tu viaje activo; arriba dice «N de M líneas» y «Ver todos los viajes» muestra el resto sin cambiar tu viaje activo. Se pintan 100 líneas y «Ver 100 más»; los totales son siempre de todas.
+- **Filtros** en las dos pestañas: viaje, proveedor, búsqueda, fechas de compra (en «Más filtros») e «Incluir compras sin OC», que viene encendido. Quedan en la URL y siguen al recargar. Para compartir la proforma interna de un viaje, usa el enlace de «Proforma del viaje» o de «Ver líneas»: si el viaje sale solo de tu viaje activo, la URL no lo lleva y la otra persona verá el suyo.
+- **Excel de cuatro hojas** con lo filtrado: `COMPRAS` (una fila por línea), `POR_VIAJE`, `POR_PROVEEDOR` y `FILTROS`.
+- **Soles y dólares nunca se suman.** Siempre van en dos totales y, en el Excel, en dos columnas. Una moneda sin líneas dice «—», no cero, y las líneas sin costo se cuentan aparte.
+- **Botón «Proforma del viaje»** en el detalle de un viaje: abre la proforma interna de ese viaje sin cambiar tu viaje activo. Si el viaje tiene unidades canceladas, una frase lo avisa: el detalle las cuenta y la Proforma las descuenta, así que las cifras no serán iguales.
+- **«Sin viaje», a secas.** El selector del viaje activo decía «Sin viaje (locales)», y no era cierto: también hay compras del exterior sin viaje.
+- **En el celular**, tarjetas en lugar de tablas.
+
+### Qué tener en cuenta al leerla
+
+- **Un viaje puede mostrar menos de lo que se compró.** La carga inicial se hizo con el archivo «Por recibir», que lista lo que faltaba llegar. Lo que ya había llegado no está, y la pantalla lo dice mientras haya compras de esa carga a la vista.
+- **El costo en soles se muestra como se registró.** Una comparación con COTBV sugiere que el de las importaciones ya incluye el factor de importación y el tipo de cambio, sin IGV; falta que Javier lo confirme. Mientras tanto, un aviso dice cuántas compras hay que mirar con cuidado.
+
+### Qué no trae todavía
+
+| Falta | Por qué |
+|---|---|
+| Fotos, descripciones, modelos y precio en dólares **de COTBV** | Hay que traerlos y enlazarlos línea por línea. Eso escribe en producción y necesita la autorización de Javier y, para las fotos, dos llaves temporales (E0). Lo que ya se haya cargado en Compras › Fotos sí se ve |
+| **Proforma para el proveedor** | Sin la E0 saldría casi sin precios, fotos ni descripciones: sería una segunda versión para el mismo proveedor a los pocos días (E2) |
+| **PDF** y Compartir | Van con la proforma para el proveedor (E2) |
+| **PVP y CV** | Dependen de qué incluye el costo en soles. Calcularlos sin saberlo puede contar dos veces el factor de importación (E3) |
+
+### Técnico
+
+- Sin migración. `GET /api/compras/proformas` (`requireUser`, sin parámetros) entrega todas las líneas y el navegador filtra; sin truncar hasta 10 000 líneas y, con más, `409 demasiadas_lineas`. La respuesta no lleva notas, contactos ni pagos. `GET /api/compras/viajes/[id]` suma `unidades_canceladas`.
+- Una sola función pura filtra y suma, `src/lib/proformas/agregar.ts`; la pantalla y el Excel leen de ahí. Los totales suman las líneas ya redondeadas, en centavos enteros.
+- Pantalla en `src/app/(app)/compras/proformas/` y `src/components/proformas/`; Excel en `src/lib/proformas/excel.ts`.
+- Pruebas nuevas: `tests/proformas.{reglas,handlers,estatico,excel,pantalla}.test.ts`.
+
 ## 0.40.1 · Pagos — 2026-12-23
 
 Ficha 08p (M8), segunda y última entrega (E2). La `0.40.0` creó la forma de pago y la hoja «Pagos comprometidos», pero las compras que ya existían quedaron sin ella y había que completarlas una por una. Desde esta versión se cargan todas juntas desde Excel, también lo que ya se pagó. La hoja puede verse además en soles y con lo pagado, y el sistema avisa cuando la fecha de un pago no calza con la llegada de la mercadería. Parche previsto en la decisión 583. Decisiones nuevas, 585 a 589; hito: sección BK del checklist, segunda parte, pendiente (la primera también).
