@@ -112,14 +112,15 @@ export function AccionesParte({ p, acciones, ocupado }: { p: PagoHojaApi; accion
   if (p.pagado) {
     if (!p.compra.puede_desmarcar) return null;
     return (
-      <Button tamano="xs" variante="secundario" disabled={ocupado} onClick={() => acciones.onDesmarcar(p)} aria-label={`Desmarcar ${rotuloParteHoja(p)} de ${p.compra.numero}`}>
+      <Button tamano="xs" variante="secundario" className="whitespace-nowrap" disabled={ocupado} onClick={() => acciones.onDesmarcar(p)} aria-label={`Desmarcar ${rotuloParteHoja(p)} de ${p.compra.numero}`}>
         Desmarcar
       </Button>
     );
   }
   if (!p.compra.puede_marcar) return null;
   return (
-    <Button tamano="xs" variante="secundario" disabled={ocupado} onClick={() => acciones.onMarcar(p)} aria-label={`Marcar pagado ${rotuloParteHoja(p)} de ${p.compra.numero}`}>
+    // Sin partir: en una columna «Total» angosta, dos renglones se salían del alto del botón.
+    <Button tamano="xs" variante="secundario" className="whitespace-nowrap" disabled={ocupado} onClick={() => acciones.onMarcar(p)} aria-label={`Marcar pagado ${rotuloParteHoja(p)} de ${p.compra.numero}`}>
       Marcar pagado
     </Button>
   );

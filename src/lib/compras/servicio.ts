@@ -189,6 +189,7 @@ import {
   resultadoDeBase,
   TEXTO_PAGOS_COMPRA_NO_APLICADA,
   TEXTO_PAGOS_NO_GUARDADOS,
+  textoMotivoCompletar,
   type PlanPagosImportar,
   type ResultadoAplicacionPagos,
 } from "./pagos-importar";
@@ -1594,16 +1595,21 @@ async function completarPagosImportados(d: Db, usuario: UsuarioCompras, planes: 
       p_motivo: motivo,
       p_actor: actorImportarDe(usuario),
     });
-    const rechazo = errorDeRpcPago(r);
-    if (rechazo) {
-      respuestas.push({ clave: p.clave, ok: false, texto: r.error ? TEXTO_PAGOS_NO_GUARDADOS : rechazo.mensaje });
-      continue;
-    }
     if (r.error) {
+      // CP002 y CP003 (ya en el log) son de esta compra: se sigue con las demás.
+      if (errorDeRpcPago(r)) {
+        respuestas.push({ clave: p.clave, ok: false, texto: TEXTO_PAGOS_NO_GUARDADOS });
+        continue;
+      }
       registrarErrorDb(r.error, "compras: completar la forma de pago importada");
       break;
     }
     const datos = r.data !== null && typeof r.data === "object" && !Array.isArray(r.data) ? (r.data as Record<string, unknown>) : {};
+    const motivoNegocio = datos.ok === true ? null : textoMotivoCompletar(datos.motivo);
+    if (motivoNegocio !== null) {
+      respuestas.push({ clave: p.clave, ok: false, texto: motivoNegocio });
+      continue;
+    }
     if (datos.ok !== true) console.error(`compras: completar la forma de pago importada: respuesta inesperada de la base (${typeof datos.motivo === "string" ? datos.motivo : "desconocido"})`);
     respuestas.push(respuestaDePagos(p.clave, true, datos.ok === true ? datos.pagos : null));
   }

@@ -220,6 +220,12 @@ describe("detalle: tarjeta de la forma de pago", () => {
     expect(planner).toContain("Desmarcar");
     const sinMarcar = html(createElement(TarjetaFormaPago, { compra: conPagos({}, { marcar_pagado: false }), acciones }));
     expect(sinMarcar).not.toContain("Marcar pagado");
+    // El rótulo no se parte: en dos renglones se salía del botón cuando un aviso largo angosta la columna.
+    for (const rotulo of ["Marcar pagado", "Desmarcar"]) {
+      const botones = planner.match(new RegExp(`<button[^>]*>${rotulo}</button>`, "g")) ?? [];
+      expect(botones.length, rotulo).toBeGreaterThan(0);
+      for (const b of botones) expect(b, rotulo).toContain("whitespace-nowrap");
+    }
   });
 
   it("textos de la modalidad", () => {

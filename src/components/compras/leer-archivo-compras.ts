@@ -93,8 +93,8 @@ export function errorDeArchivoCompras(a: Leido): string | null {
   if (a.filas.length > MAX_FILAS_IMPORTACION) {
     return `El archivo tiene ${formatearNumero(a.filas.length)} filas; el máximo por importación es ${formatearNumero(MAX_FILAS_IMPORTACION)}.`;
   }
-  if (a.pagos !== null && a.pagos.filas.length > MAX_FILAS_PAGOS) {
-    return `La hoja ${a.pagos.hoja} llega hasta la fila ${formatearNumero(a.pagos.filas.length)}; el máximo por importación es ${formatearNumero(MAX_FILAS_PAGOS)}.`;
+  if (a.pagos !== null && a.pagos.ultimaFila > MAX_FILAS_PAGOS) {
+    return `La hoja ${a.pagos.hoja} llega hasta la fila ${formatearNumero(a.pagos.ultimaFila)}; el máximo por importación es ${formatearNumero(MAX_FILAS_PAGOS)}.`;
   }
   const faltan = textoFaltanColumnasPagos(a.pagos);
   // Un libro que no es la plantilla (p. ej. el Excel de Pagos comprometidos): ni su PAGOS ni ninguna otra hoja sirven.

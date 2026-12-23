@@ -294,10 +294,11 @@ export const montoPagoSchema = z
   .transform((v) => Math.round(v * 100) / 100)
   .pipe(z.number().positive(MENSAJE_MONTO_PAGO).max(MAX_MONTO_PAGO, "El monto es demasiado alto."));
 
+export const MENSAJE_RANGO_FECHA_PAGO = `La fecha probable de pago debe estar entre ${FECHA_MIN_PAGO.slice(0, 4)} y dentro de ${ANIOS_MAX_PAGO} años.`;
 /** Fecha PROBABLE de pago: entre `2020-01-01` y hoy (Lima) + 5 años. Puede estar en el pasado (aviso `pago_en_pasado`, no error). */
 export const fechaPagoSchema = fechaSchema.refine(
   (v) => v >= FECHA_MIN_PAGO && v <= sumarAnios(hoyLima(), ANIOS_MAX_PAGO),
-  `La fecha probable de pago debe estar entre ${FECHA_MIN_PAGO.slice(0, 4)} y dentro de ${ANIOS_MAX_PAGO} años.`,
+  MENSAJE_RANGO_FECHA_PAGO,
 );
 
 /** Una parte: sin `id` se crea; con `id` se actualiza la guardada (una pagada no se cambia: `409 pago_pagado`). */

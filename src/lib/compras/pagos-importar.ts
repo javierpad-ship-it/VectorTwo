@@ -1,5 +1,7 @@
 import type { Rol } from "@/lib/auth/roles";
-import { parteSchema, type FilaPagoImportacion } from "./esquemas";
+import { serieAFechaIso } from "@/lib/arbol/leer-archivo";
+import { leerFecha } from "@/lib/tiendas/fechas";
+import { MENSAJE_RANGO_FECHA_PAGO, parteSchema, type FilaPagoImportacion } from "./esquemas";
 import { etapaDeCompra } from "./etapas";
 import {
   claveCompraImportacion,
@@ -110,29 +112,38 @@ export function leerConIgv(texto: string): boolean | null | "invalido" {
 
 const FORMATO_FECHA = "usa día/mes/año o aaaa-mm-dd";
 
+/**
+ * Una fecha de la hoja `PAGOS`. Como `leerFechaCompra`, salvo que un día real de cualquier año (1999, 2160) se devuelve en vez de darse por mal
+ * escrito: así lo rechaza el rango, con su mensaje, y no el formato, que está bien.
+ */
+function leerFechaPago(texto: string): string | null | "invalida" {
+  const f = leerFechaCompra(texto);
+  if (f !== "invalida") return f;
+  const t = texto.trim();
+  return /^\d{5}(?:\.0+)?$/.test(t) ? (serieAFechaIso(Number(t)) ?? "invalida") : leerFecha(t);
+}
+
 /** La parte de una fila, o todo lo que está mal en ella (en una sola frase por problema). */
 export function leerPartePago(f: FilaPagoImportacion, hoy: string): { ok: true; parte: PartePayloadImportar } | { ok: false; errores: string[] } {
   const errores: string[] = [];
   const tipo = leerTipoPago(f.tipo);
   if (tipo === null) errores.push(f.tipo.trim() === "" ? "Falta el TIPO: ADELANTO, CONTADO o CREDITO." : `El TIPO ${cita(f.tipo)} no existe: usa ADELANTO, CONTADO o CREDITO.`);
-  const fecha = leerFechaCompra(f.fecha);
+  const fecha = leerFechaPago(f.fecha);
   if (fecha === null) errores.push("Falta la FECHA probable de pago.");
   else if (fecha === "invalida") errores.push(`La FECHA ${cita(f.fecha)} no es válida: ${FORMATO_FECHA}.`);
   const m = leerMontoPago(f.monto);
   const monto = "error" in m ? null : m.valor;
   if ("error" in m) errores.push(m.error);
   else if (monto === null) errores.push("Falta el MONTO.");
-  const pagado = leerFechaCompra(f.pagado_el);
+  const pagado = leerFechaPago(f.pagado_el);
   if (pagado === "invalida") errores.push(`El PAGADO_EL ${cita(f.pagado_el)} no es una fecha válida: ${FORMATO_FECHA}.`);
   else if (pagado !== null && pagado > hoy) errores.push("El PAGADO_EL no puede ser una fecha futura.");
   else if (pagado !== null && pagado < FECHA_MIN_PAGO) errores.push(`El PAGADO_EL no puede ser anterior a ${FECHA_MIN_PAGO.slice(0, 4)}.`);
 
   // Los límites (rango de fecha, monto > 0 y con dos decimales, largo de la nota) son los MISMOS del editor: `parteSchema`, campo por campo.
   const forma = parteSchema.shape;
-  if (fecha !== null && fecha !== "invalida") {
-    const r = forma.fecha.safeParse(fecha);
-    if (!r.success) errores.push(r.error.issues[0].message);
-  }
+  // `fecha` ya es un día real: lo único que `parteSchema` le puede objetar es el rango.
+  if (fecha !== null && fecha !== "invalida" && !forma.fecha.safeParse(fecha).success) errores.push(MENSAJE_RANGO_FECHA_PAGO);
   let montoFinal: number | null = null;
   if (monto !== null) {
     const r = forma.monto.safeParse(monto);
@@ -401,6 +412,22 @@ export type ResultadoAplicacionPagos = { clave: string; ok: true; resultado: Res
 
 export const TEXTO_PAGOS_COMPRA_NO_APLICADA = "La compra no se aplicó, así que su forma de pago tampoco: corrígela y vuelve a importar el archivo.";
 export const TEXTO_PAGOS_NO_GUARDADOS = "No pudimos guardar esta forma de pago: vuelve a importar el archivo o complétala en el detalle de la compra.";
+
+/**
+ * Los `{ ok: false, motivo }` de `completar_pagos_compra` (`0067`), dichos para quien importa. Los textos de `MENSAJE_ERROR_PAGO` hablan del
+ * editor («recarga la compra», «escribe el motivo») y aquí no sirven. El caso habitual es `pagos_cambio`: dos personas aplican el mismo archivo.
+ */
+const TEXTO_MOTIVO_COMPLETAR: Readonly<Record<string, string>> = {
+  pagos_cambio: "Otra persona acaba de guardar la forma de pago de esta compra y no la cambiamos. Vuelve a previsualizar el archivo para ver cómo quedó.",
+  compra_cancelada: "La compra se canceló mientras importabas: ya no recibe forma de pago.",
+  solo_borrador_propio: "Esta compra ya no es un borrador tuyo, así que no puedes darle forma de pago. Pídeselo a un planner.",
+  sin_permiso: "Tu usuario ya no puede cambiar la forma de pago de las compras. Pídeselo a un planner.",
+  motivo_requerido: "Esta compra ya tiene la OC emitida y su forma de pago necesita un motivo: complétala en el detalle de la compra.",
+  no_encontrada: "Esta compra ya no existe en Vector2: vuelve a previsualizar el archivo.",
+  datos_invalidos: "No se entendió si los pagos llevan IGV: escribe SI o NO en CON_IGV y vuelve a importar el archivo.",
+};
+/** El texto de un motivo de `completar_pagos_compra`; `null` si no es uno de los suyos. */
+export const textoMotivoCompletar = (motivo: unknown): string | null => (typeof motivo === "string" && Object.hasOwn(TEXTO_MOTIVO_COMPLETAR, motivo) ? TEXTO_MOTIVO_COMPLETAR[motivo] : null);
 
 const RESULTADO_DE_BASE: Readonly<Record<string, ResultadoPagosImportacion>> = {
   definidos: "pagos_definidos",

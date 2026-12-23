@@ -178,7 +178,7 @@ function ComprasConPagos({ compras, aplicado }: { compras: PagosCompraImportacio
       <div className="hidden md:block">
         <DataTable etiqueta={etiqueta} columnas={columnas} filas={compras} claveFila={(c) => c.clave} />
       </div>
-      <TarjetasDeColumnas className="space-y-2 md:hidden" etiqueta={etiqueta} columnas={columnas} filas={compras} claveFila={(c) => c.clave} ancho={{ origen: 2, forma: 2, igv: 1, total: 2 }} />
+      <TarjetasDeColumnas className="space-y-2 md:hidden" etiqueta={etiqueta} columnas={columnas} filas={compras} claveFila={(c) => c.clave} primero={["compra", "resultado"]} ancho={{ resultado: 2, origen: 3, forma: 2, total: 3 }} />
     </div>
   );
 }

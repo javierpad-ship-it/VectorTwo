@@ -67,6 +67,7 @@ import { textoResumenPagos } from "@/components/compras/vista-pagos-importacion"
 import { detectarMapeo } from "@/components/importador/mapeo";
 import { ENCABEZADOS_PAGOS_ARCHIVO } from "@/lib/compras/hoja-pagos-archivo";
 import { hojaSinFormaExcel } from "@/lib/compras/pagos-excel";
+import { leerPartePago, TEXTO_PAGOS_NO_GUARDADOS } from "@/lib/compras/pagos-importar";
 
 /**
  * Ficha 08p, R-19 (E1): el importador crea las compras sin forma de pago y el reporte las lista en `sin_forma_de_pago` para pedirla; una
@@ -432,6 +433,24 @@ describe("R-33 · PAGADO_EL y permisos", () => {
   });
 });
 
+describe("Fechas fuera de rango: el motivo es el rango, no el formato", () => {
+  const leida = (extra: Record<string, string>) => leerPartePago({ ...pago("TL-1", "CONTADO", "2026-12-15", "1000"), ...extra } as unknown as Parameters<typeof leerPartePago>[0], "2026-10-15");
+
+  // La serie 36494 es el 30/11/1999 y la 10000, un día de 1927.
+  it.each(["2060-01-01", "2160-01-01", "2019-12-31", "1999-12-31", "31/12/1999", "01/01/0026", "36494", "10000"])("FECHA %s", (fecha) => {
+    expect(leida({ fecha })).toEqual({ ok: false, errores: ["La fecha probable de pago debe estar entre 2020 y dentro de 5 años."] });
+  });
+
+  it("PAGADO_EL igual", () => {
+    for (const pagado_el of ["2019-12-31", "1999-12-31", "31/12/1999", "36494"]) expect(leida({ pagado_el }), pagado_el).toEqual({ ok: false, errores: ["El PAGADO_EL no puede ser anterior a 2020."] });
+    for (const pagado_el of ["2060-01-01", "2160-01-01"]) expect(leida({ pagado_el }), pagado_el).toEqual({ ok: false, errores: ["El PAGADO_EL no puede ser una fecha futura."] });
+  });
+
+  it("lo que no es un día real sigue siendo un problema de formato", () => {
+    for (const fecha of ["31/02/1999", "1999", "mañana", "2026-13-01"]) expect(leida({ fecha }), fecha).toEqual({ ok: false, errores: [expect.stringContaining("no es válida: usa día/mes/año o aaaa-mm-dd.")] });
+  });
+});
+
 describe("Carreras y fallos al aplicar (la base manda)", () => {
   const pagos = [pago("TL-1", "CONTADO", "2026-12-15", "1000")];
   const aplicar = async (cuerpo: Record<string, unknown>) => (await leer<ReporteImportacionComprasApi>(await enviarImportar({ modo: "aplicar", ...cuerpo }))).data;
@@ -456,8 +475,60 @@ describe("Carreras y fallos al aplicar (la base manda)", () => {
     const cambio = await aplicar({ filas: [], pagos });
     expect(codigos(cambio)).toEqual([[1, "pago_no_aplicado"]]);
     expect(resultados(cambio)).toEqual(["pagos_omitidos"]);
+    expect(cambio.pagos?.avisos[0].texto).toBe("Otra persona acaba de guardar la forma de pago de esta compra y no la cambiamos. Vuelve a previsualizar el archivo para ver cómo quedó.");
     forzarPagos.completar_pagos_compra = () => ({ data: { ok: true, compra_id: "x", pagos: "distintos", pagos_revision: 1 }, error: null });
     expect(codigos(await aplicar({ filas: [], pagos }))).toEqual([[1, "pagos_distintos"]]);
+  });
+
+  it("dos personas aplican el mismo archivo a la vez: la segunda entiende qué pasó y, al volver a previsualizar, ve que ya quedó igual", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sembrarCompra({ con_oc: true });
+    // La primera guarda entre la lectura de la segunda y su candado: la `pagos_revision` que lleva la segunda ya no es la vigente.
+    forzarPagos.completar_pagos_compra = () => {
+      delete forzarPagos.completar_pagos_compra;
+      const c = compraPorNumero("C-000201");
+      c.pagos_revision = Number(c.pagos_revision ?? 0) + 1;
+      c.pagos_con_igv = true;
+      tablaDe("compra_pagos").push({ id: "pago-otra", compra_id: c.id, tipo: "contado", fecha: "2026-12-15", monto: 1000, nota: null, pagado_el: null, pagado_por_id: null, pagado_por_nombre: null, pagado_registrado_at: null, created_at: "2026-10-15T10:00:00Z", updated_at: "2026-10-15T10:00:00Z" });
+      return null;
+    };
+    const segunda = await aplicar({ filas: [], pagos });
+    expect(codigos(segunda)).toEqual([[1, "pago_no_aplicado"]]);
+    expect(segunda.pagos?.avisos[0].texto).toContain("Otra persona acaba de guardar la forma de pago de esta compra");
+    expect(segunda.pagos?.avisos[0].texto).toContain("Vuelve a previsualizar");
+    expect(log).not.toHaveBeenCalled();
+    expect(partesDe("C-000201")).toHaveLength(1);
+    expect(resultados(await previsualizar({ filas: [], pagos }))).toEqual(["pagos_sin_cambios"]);
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["compra_cancelada", "se canceló mientras importabas"],
+    ["solo_borrador_propio", "ya no es un borrador tuyo"],
+    ["sin_permiso", "Tu usuario ya no puede cambiar la forma de pago"],
+    ["motivo_requerido", "complétala en el detalle de la compra"],
+    ["no_encontrada", "ya no existe en Vector2"],
+    ["datos_invalidos", "escribe SI o NO en CON_IGV"],
+  ])("el motivo %s de la base se dice en español y no se registra como inesperado", async (motivo, texto) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sembrarCompra({ con_oc: true });
+    forzarPagos.completar_pagos_compra = () => ({ data: { ok: false, motivo }, error: null });
+    const rep = await aplicar({ filas: [], pagos });
+    expect(codigos(rep)).toEqual([[1, "pago_no_aplicado"]]);
+    expect(rep.pagos?.avisos[0].texto).toContain(texto);
+    expect(JSON.stringify(rep)).not.toContain(motivo);
+    expect(log).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("un motivo que no se conoce sí queda en el log, y la respuesta no lo muestra", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sembrarCompra({ con_oc: true });
+    forzarPagos.completar_pagos_compra = () => ({ data: { ok: false, motivo: "toString" }, error: null });
+    const rep = await aplicar({ filas: [], pagos });
+    expect(rep.pagos?.avisos[0].texto).toBe(TEXTO_PAGOS_NO_GUARDADOS);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("respuesta inesperada de la base (toString)"));
+    vi.restoreAllMocks();
   });
 
   it("un fallo de la base al completar corta y lo dice, sin exponer el error", async () => {

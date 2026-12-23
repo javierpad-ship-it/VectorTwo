@@ -9,7 +9,7 @@ import { construirHojaLibro } from "@/app/(app)/planificacion/proyeccion/descarg
 import { hojaPagosCorregida } from "@/components/compras/descarga-corregido";
 import { FILAS_MODALIDADES_GUIA, lineasGuiaPagos, SECCION_GUIA_PAGOS } from "@/components/compras/guia-importar";
 import { GuiaImportar, ReporteImportacionCompras } from "@/components/compras/importar-compras";
-import { cuerpoImportarCompras, errorDeArchivoCompras, esCsvDePagos, leerArchivoCompras, SIN_HOJA_COMPRAS, textoFaltanColumnasPagos } from "@/components/compras/leer-archivo-compras";
+import { cuerpoImportarCompras, errorDeArchivoCompras, esCsvDePagos, leerArchivoCompras, leerLibroCompras, SIN_HOJA_COMPRAS, textoFaltanColumnasPagos } from "@/components/compras/leer-archivo-compras";
 import { PagosImportacion } from "@/components/compras/pagos-importacion";
 import { CAMPOS_COMPRAS, CATALOGO_PLANTILLA_VACIO, celdasPlantillaPagos, celdasTextoPlantilla, libroPlantillaCompras } from "@/components/compras/plantilla-compras";
 import {
@@ -139,6 +139,42 @@ describe("montos y fechas tal como están en la celda", () => {
 
   it("REFERENCIA numérica larga va entera, no en notación científica", async () => {
     expect((await una({ REFERENCIA: 450001234567890 })).referencia).toBe("450001234567890");
+  });
+});
+
+describe("hojas PAGOS que llegan muy abajo", () => {
+  const FILA = ["Proveedor Norte", "PO-1", "SI", "CONTADO", "2026-12-01", 10, null, null];
+  /** Una hoja con un pago en la fila 2 y, además, las celdas que se indiquen (referencia de Excel → celda). */
+  const con = (celdas: Record<string, XLSX.CellObject>) => {
+    const h = hoja([CABECERA, FILA]);
+    const filas = Object.keys(celdas).map((ref) => XLSX.utils.decode_cell(ref).r);
+    Object.assign(h, celdas, { "!ref": XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, ...filas), c: 8 } }) });
+    return h;
+  };
+  /** El libro ya abierto por SheetJS: escribirlo de verdad recorre el rango entero (segundos), y aquí se prueba lo que hace Vector2 con él. */
+  const leer = (h: XLSX.WorkSheet) => leerLibroCompras(XLSX.utils, { SheetNames: ["PAGOS"], Sheets: { PAGOS: h } });
+  const PROVEEDOR: XLSX.CellObject = { t: "s", v: "Proveedor Norte" };
+
+  it("un pago en la última fila de Excel no rellena un millón de filas y se rechaza con el mensaje del máximo", () => {
+    const a = leer(con({ A1048576: PROVEEDOR }));
+    expect(a.pagos).toMatchObject({ ultimaFila: 1_048_576, conDatos: 2 });
+    expect(a.pagos!.filas).toHaveLength(2);
+    expect(errorDeArchivoCompras(a)).toBe("La hoja PAGOS llega hasta la fila 1,048,576; el máximo por importación es 20,000.");
+  });
+
+  it("el tope es exacto: la fila 20 000 entra y la 20 001 no", async () => {
+    const justa = leer(con({ A20000: PROVEEDOR }));
+    expect(justa.pagos!.filas).toHaveLength(20_000);
+    expect(justa.pagos!.filas[19_999].proveedor).toBe("Proveedor Norte");
+    expect(errorDeArchivoCompras(justa)).toBeNull();
+    await expect(leerArchivoCompras(archivoDe({ PAGOS: con({ A20001: PROVEEDOR }) }))).rejects.toThrow("La hoja PAGOS llega hasta la fila 20,001; el máximo por importación es 20,000.");
+  });
+
+  it("las filas vacías del final (espacios, formato o algo fuera de las columnas) no rechazan un archivo válido", () => {
+    const a = leer(con({ A1048576: { t: "s", v: "   " }, F1048575: { t: "z", z: "#,##0.00" }, I1048574: { t: "s", v: "nota suelta" } }));
+    expect(a.pagos).toMatchObject({ conDatos: 1, ultimaFila: 2 });
+    expect(a.pagos!.filas).toHaveLength(2);
+    expect(errorDeArchivoCompras(a)).toBeNull();
   });
 });
 
@@ -335,6 +371,16 @@ describe("la vista previa de un archivo solo con PAGOS", () => {
     expect(textoSinFormaDePagoPrevista(reporte(), false)).toBeNull();
     const h = renderToStaticMarkup(createElement(ReporteImportacionCompras, { titulo: "3", reporte: r, nombreArchivo: "x.xlsx" }));
     expect(h).toContain("se importará sin forma de pago");
+  });
+
+  it("en el celular cada resultado lleva dos de las tres columnas de su tarjeta: la etiqueta no cabe en una y tapaba la forma de pago", () => {
+    const nuevas = pagosDe([comp({ referencia: "9", filas: [2], resultado: "pagos_definidos", compra: null })]);
+    for (const [aplicado, etiqueta] of [[false, "Se crea con pagos"], [true, "Creada con pagos"]] as const) {
+      const h = renderToStaticMarkup(createElement(PagosImportacion, { pagos: nuevas, aplicado, nombreArchivo: "x.xlsx" }));
+      const tarjeta = h.slice(h.indexOf('<ul class="space-y-2 md:hidden" aria-label="Compras de la hoja PAGOS"'));
+      const bloque = tarjeta.split("<div class=\"min-w-0").find((x) => x.includes(etiqueta));
+      expect(bloque, etiqueta).toMatch(/^ col-span-2"/);
+    }
   });
 
   it("al aplicar, dice cuáles no entraron aunque la vista previa las daba por buenas", () => {

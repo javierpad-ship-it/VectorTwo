@@ -907,3 +907,15 @@ El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en e
 - La hoja `PAGOS` de este Excel es un reporte y no tiene las columnas de la hoja `PAGOS` de la plantilla: si se sube al importador, se rechaza diciendo qué columna falta.
 
 **API, solo campos añadidos:** `moneda` en `reporte.pagos.compras[]`; `referencia` y `referencia_repetida` en las compras sin forma de pago de `GET /api/compras/pagos`.
+
+### 15.4 Correcciones de QA y seguridad (2026-12-23)
+
+- **Los motivos de `completar_pagos_compra` tienen su propio texto en el importador** (`textoMotivoCompletar`). Los del editor («recarga la compra», «escribe el motivo») no sirven ahí. Si dos personas aplican el mismo archivo a la vez, la segunda lee que otra persona acaba de guardar esa forma de pago y que puede volver a previsualizar.
+- **Una fecha real fuera de rango se rechaza por el rango**, sea de 1999, de 2060 o de 2160. Antes, los años anteriores a 2000 y posteriores a 2100 daban el mensaje de formato.
+- **La hoja `PAGOS` no se rellena más allá del máximo** (20 000 filas). Un pago más abajo rechaza el archivo diciendo hasta qué fila llega. Las filas del final vacías, solo con formato o con algo fuera de las columnas de la hoja no cuentan.
+
+**Pendientes anotados, sin cambio de código:**
+
+- **Referencias guardadas con un apóstrofo seguido de `=`, `+`, `-` o `@`.** Al importar se quita ese apóstrofo, así que la clave del archivo ya no coincide con la guardada y la compra o el proveedor se duplicarían al reimportar. Contado en producción el 2026-12-23: 0 compras y 0 proveedores.
+- **`compra_escribir_pagos_si_faltan` (interna, `0067`) no rechaza un actor no reconocido.** Hoy no es alcanzable: solo la llaman `importar_compra_con_pagos` y `completar_pagos_compra`, que sí lo comprueban. Agregar la guarda en la próxima migración que la toque.
+- **Orden de las comprobaciones en el importador.** Hoy la forma de pago del archivo se compara con la guardada antes de mirar el permiso del comprador, así que el resultado le dice si coincide. No revela nada nuevo mientras el comprador vea las compras ajenas. Si algún día deja de verlas, la comprobación de permiso debe ir antes.

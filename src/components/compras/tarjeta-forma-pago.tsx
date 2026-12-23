@@ -108,13 +108,14 @@ export function TarjetaFormaPago({ compra, acciones = {}, ocupado = false }: { c
               const a = accionDe(p);
               if (a === "desmarcar")
                 return (
-                  <Button tamano="sm" variante="secundario" disabled={ocupado} onClick={() => acciones.onDesmarcar?.(p)}>
+                  <Button tamano="sm" variante="secundario" className="whitespace-nowrap" disabled={ocupado} onClick={() => acciones.onDesmarcar?.(p)}>
                     Desmarcar
                   </Button>
                 );
               if (a === "marcar")
                 return (
-                  <Button tamano="sm" variante={p.estado === "vencido" ? "primario" : "secundario"} disabled={ocupado} onClick={() => acciones.onMarcar?.(p)}>
+                  // Sin partir: junto a un aviso largo la columna se angosta, y dos renglones no caben en el alto del botón.
+                  <Button tamano="sm" className="whitespace-nowrap" variante={p.estado === "vencido" ? "primario" : "secundario"} disabled={ocupado} onClick={() => acciones.onMarcar?.(p)}>
                     Marcar pagado
                   </Button>
                 );

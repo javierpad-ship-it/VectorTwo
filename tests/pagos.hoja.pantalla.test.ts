@@ -28,7 +28,7 @@ import {
 import { COLUMNA_EXCEL_EN_SOLES, COLUMNAS_EXCEL_PAGOS, COLUMNAS_EXCEL_SIN_FORMA, hojaPagosExcel, libroPagosExcel, nombreArchivoPagos } from "@/lib/compras/pagos-excel";
 import { NAV_SECTIONS, puedeVerRuta } from "@/lib/nav";
 import type { HojaPagosApi, PagoApi } from "@/lib/compras/tipos-api";
-import { CuadroPorMes, DetallePorProveedor, filasDetalle } from "@/app/(app)/compras/pagos/cuadro-pagos";
+import { AccionesParte, CuadroPorMes, DetallePorProveedor, filasDetalle } from "@/app/(app)/compras/pagos/cuadro-pagos";
 import { KpisPagos } from "@/app/(app)/compras/pagos/celdas-pagos";
 import { DetalleProveedorModal, TarjetasPorMes } from "@/app/(app)/compras/pagos/tarjetas-pagos";
 
@@ -163,6 +163,13 @@ describe("la hoja agregada: monedas separadas, Vencido, sin OC en tono claro", (
     expect(h).toContain("Proveedor › compra › parte");
     expect(h).toContain("Desplegar todo");
     expect(h).toContain("aria-expanded=\"false\"");
+  });
+
+  it("[Marcar pagado] y [Desmarcar] no se parten: en una columna «Total» angosta el segundo renglón se salía del botón", () => {
+    const p = v.detalle.get("PEN")![0].compras[0].partes[0];
+    const boton = (extra: Partial<typeof p>) => html(createElement(AccionesParte, { p: { ...p, compra: { ...p.compra, puede_marcar: true, puede_desmarcar: true }, ...extra }, acciones: { onMarcar: () => {}, onDesmarcar: () => {} } }));
+    expect(boton({ pagado: null })).toMatch(/^<button[^>]*whitespace-nowrap[^>]*>Marcar pagado</);
+    expect(boton({ pagado: { el: "2026-12-10", por_nombre: "Planner Uno", registrado_at: "" } })).toMatch(/^<button[^>]*whitespace-nowrap[^>]*>Desmarcar</);
   });
 
   it("los KPIs se apilan en el celular y «Vencido sin marcar como pagado» va en ámbar", () => {

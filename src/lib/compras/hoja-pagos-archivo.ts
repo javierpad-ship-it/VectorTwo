@@ -3,6 +3,7 @@ import { esFormatoFecha, serieAFechaIso } from "@/lib/arbol/leer-archivo";
 import { aCodigo } from "@/lib/arbol/normalizar";
 import type { FilaPagoImportacion } from "./esquemas";
 import { redondear2 } from "./pagos";
+import { MAX_FILAS_PAGOS } from "./tipos";
 
 /**
  * La hoja `PAGOS` del archivo de compras (ficha 08p §3.7 y §4.4, E2): sus columnas, sus filas de ejemplo y su lectura en el navegador. PURO
@@ -59,8 +60,13 @@ export const textoDeCelda = (texto: string): string => (/^'+[=+\-@\t\r\n]/.test(
 export type HojaPagosLeida = {
   /** El nombre de la hoja en el libro. */
   hoja: string;
-  /** `filas[i]` es la fila `i + 1` de Excel; las vacías (y la cabecera) van con todo en blanco. Vacío si faltan columnas. */
+  /**
+   * `filas[i]` es la fila `i + 1` de Excel; las vacías (y la cabecera) van con todo en blanco. Vacío si faltan columnas. Nunca pasa de
+   * `MAX_FILAS_PAGOS`: con `ultimaFila` más abajo, está cortada y el archivo se rechaza (`errorDeArchivoCompras`).
+   */
   filas: FilaPagoImportacion[];
+  /** La fila de Excel del último pago (0 sin ninguno), aunque no quepa en `filas`. */
+  ultimaFila: number;
   /** Filas con algo escrito, sin contar las de ejemplo de la plantilla. */
   conDatos: number;
   /** Filas de ejemplo de la plantilla que nadie tocó: no se envían. */
@@ -137,7 +143,7 @@ export function leerHojaPagos(utils: Pick<typeof import("xlsx").utils, "decode_c
   const date1904 = opciones.date1904 === true;
   const celdas = celdasPorFila(utils, hoja);
   const orden = [...celdas.keys()].sort((a, b) => a - b);
-  const leida: HojaPagosLeida = { hoja: nombre, filas: [], conDatos: 0, ejemplos: 0, faltan: [] };
+  const leida: HojaPagosLeida = { hoja: nombre, filas: [], ultimaFila: 0, conDatos: 0, ejemplos: 0, faltan: [] };
   if (orden.length === 0) return leida;
 
   // La cabecera es la fila (de las primeras) con más columnas conocidas.
@@ -161,9 +167,12 @@ export function leerHojaPagos(utils: Pick<typeof import("xlsx").utils, "decode_c
       leida.ejemplos += 1;
       continue;
     }
+    leida.conDatos += 1;
+    leida.ultimaFila = r + 1;
+    // Una sola celda en la fila 1 048 576 obligaría a rellenar un millón de filas de un archivo que se va a rechazar.
+    if (leida.ultimaFila > MAX_FILAS_PAGOS) continue;
     while (leida.filas.length < r) leida.filas.push({ ...VACIA });
     leida.filas.push(fila);
-    leida.conDatos += 1;
   }
   return leida;
 }
