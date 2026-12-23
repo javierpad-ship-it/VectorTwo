@@ -2307,7 +2307,7 @@ Los criterios 17 a 23 de la ficha quedan cubiertos así: 17 en los pasos 3 a 5; 
 
 **Validación de negocio (Javier).**
 - ¿Vas a completar las compras actuales con la hoja `PAGOS`? ¿Desde qué fecha de pago quieres cargar lo ya pagado?
-- **Antes de cargar:** 37 compras de proveedores de EE. UU. siguen registradas en soles. Conviene corregir su moneda primero, porque cambiarla después no convierte los montos de los pagos. ¿Las corregimos ya?
+- **Antes de cargar:** 37 compras de proveedores de EE. UU. siguen registradas en soles. No cambiar su moneda ni cargar todavía sus pagos: el cambio no convierte el costo ni los montos. Primero hay que confirmar qué incluye ese costo (pregunta 1 de 08q). ¿Lo confirmas?
 - ¿Los avisos de fecha ayudan o hacen ruido?
 - ¿Siguen valiendo los valores por defecto (ficha §11)?
   - **573:** el aviso de crédito lejano sale a más de 180 días de la última llegada.

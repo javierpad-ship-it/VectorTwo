@@ -241,7 +241,7 @@ Un `viaje` en la URL manda sobre el viaje activo y **no** cambia la preferencia 
 
 | Zona | Qué muestra |
 |---|---|
-| Introducción | «Lo comprado por viaje y por proveedor, con el costo registrado. Todavía no reemplaza la proforma de COTBV: faltan fotos, PDF, PVP y CV.» |
+| Introducción | «Lo comprado por viaje y por proveedor, con el costo registrado. Todavía no reemplaza la proforma de COTBV: faltan sus fotos, PDF, PVP y CV.» |
 | Filtros | Viaje, proveedor, fechas de compra, búsqueda (proveedor, compra, OC, marca, descripción, modelo) e «Incluir compras sin OC» |
 | Cifras | Dos bloques, **«En viajes»** y **«Sin viaje»**. Cada uno: compras, líneas, unidades, Total US$, Total S/ y «de ello, sin OC» |
 | Selector | **Agrupar por: Viaje · Proveedor** |
@@ -638,7 +638,7 @@ Leer COTBV para armar la vista previa no escribe nada y puede hacerse antes.
 | 5 | Ni con la E0 la externa tendrá descripción en la mayoría de las líneas | «Producto» cae a género y línea; el resto se completa en Fotos |
 | 6 | Un enlace equivocado en la E0 pone la foto de otro producto | Solo se escribe lo exacto o agrupado; lo demás lo decide Javier; se puede deshacer |
 | 7 | Alguien escribió un comentario interno en la descripción | Ningún filtro lo detecta: aviso antes de descargar y lectura completa en el hito |
-| 8 | No cuadra con COTBV por agrupación | Vector2 usa la agrupación vigente de la marca (decisión 128). Se compara por viaje y proveedor |
+| 8 | No cuadra con COTBV por agrupación | Vector2 usa la agrupación vigente de la marca (decisión 609). Se compara por viaje y proveedor |
 | 9 | Peso de la respuesta: con 2 000 filas, del orden de 1 MB sin comprimir | Aceptable; se pintan de a 100. Cerca de 10 000 líneas habrá que filtrar en el servidor |
 
 ## 12. Plan por agente

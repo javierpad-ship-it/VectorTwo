@@ -224,7 +224,7 @@ export function textoSinLineas(filas: readonly FilaProformaApi[], viaje: string 
   return { titulo: "No hay líneas con estos filtros.", detalle: "Prueba quitando filtros o cambiando la búsqueda.", porViaje: false };
 }
 
-/** «10 de 1,800 líneas». */
+/** «10 de 250 líneas». */
 export const textoConteoLineas = (visibles: number, enTotal: number): string => `${formatearNumero(visibles)} de ${plural(enTotal, "línea", "líneas")}`;
 
 // ─── Avisos (R-9 y R-13) ───

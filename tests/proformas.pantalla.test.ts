@@ -359,7 +359,7 @@ describe("la página", () => {
   it("dos pestañas: ni la externa ni un PDF se anuncian como hechos; carga con su aviso", () => {
     const h = panel("");
     expect([...h.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(["Compras por viaje", "Proforma interna"]);
-    expect(h).toContain("Todavía no reemplaza la proforma de COTBV: faltan fotos, PDF, PVP y CV.");
+    expect(h).toContain("Todavía no reemplaza la proforma de COTBV: faltan sus fotos, PDF, PVP y CV.");
     expect(h).toContain("Cargando las compras");
     expect(h).not.toContain("Viaje activo");
     expect(h).not.toMatch(/externa/i);
@@ -394,7 +394,7 @@ describe("estático", () => {
   });
 
   it("§8.1 · nada de PVP, CV, margen ni FOB, salvo la frase que dice que faltan", () => {
-    for (const f of archivos) expect(codigo(f).replace("faltan fotos, PDF, PVP y CV.", ""), f).not.toMatch(/pvp|\bcv\b|margen|markup|\bfob\b/i);
+    for (const f of archivos) expect(codigo(f).replace("faltan sus fotos, PDF, PVP y CV.", ""), f).not.toMatch(/pvp|\bcv\b|margen|markup|\bfob\b/i);
   });
 
   it("solo tokens del tema, SheetJS bajo demanda y nada de Supabase", () => {

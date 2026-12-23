@@ -73,7 +73,7 @@ Ficha 08p (M8), segunda y última entrega (E2). La `0.40.0` creó la forma de pa
 
 La hoja `PAGOS` del Excel de Pagos comprometidos es **un reporte y no se importa**: se llama igual, pero tiene otras columnas y el importador la rechaza. La que se llena es la de la plantilla.
 
-**Antes de cargar: la moneda de las compras de EE. UU.** Siguen registradas en soles 37 compras de proveedores de EE. UU., aunque se les paga en dólares. Conviene corregir su moneda **antes** de cargar sus pagos. Si se cargan primero, los montos se guardan como soles y, con `CON_IGV` vacío, como si llevaran IGV; al cambiar después la moneda, las cifras no se convierten, y una parte ya pagada no se puede editar sin desmarcarla.
+**Antes de cargar: la moneda de las compras de EE. UU.** Siguen registradas en soles 37 compras de proveedores de EE. UU., aunque se les paga en dólares. **Corregido el 2026-12-23: no hay que cambiar su moneda, ni cargar todavía sus pagos.** Cambiar la moneda no convierte el costo registrado (un costo en soles quedaría leído como dólares), y falta confirmar qué incluye ese costo (08q §8.4). Además, si se cargan ahora, los montos se guardan como soles y, con `CON_IGV` vacío, como si llevaran IGV; al cambiar después la moneda, las cifras no se convierten, y una parte ya pagada no se puede editar sin desmarcarla.
 
 ### Técnico
 

@@ -84,7 +84,7 @@ function CampoFecha({ rotulo, valor, onCambiar, error }: { rotulo: string; valor
  * cuatro roles. La API entrega todas las líneas una vez; los filtros viven en la URL y se aplican aquí. Las cifras salen de `agregarProforma`: la
  * pantalla no suma, y los soles y los dólares nunca se juntan.
  *
- * Los resultados van con `useDeferredValue`: con unas 1 800 líneas, escribir o cambiar de agrupación no espera a que se vuelvan a pintar.
+ * Los resultados van con `useDeferredValue`: con muchas líneas, escribir o cambiar de agrupación no espera a que se vuelvan a pintar.
  */
 export function ProformasPanel({ perfilId, viajeActivoInicial }: { perfilId: string; viajeActivoInicial: string | null }) {
   const search = useSearchParams();
@@ -162,7 +162,7 @@ export function ProformasPanel({ perfilId, viajeActivoInicial }: { perfilId: str
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Proformas</h1>
           <p className="mt-1 text-sm text-tinta-suave">
-            Lo comprado por viaje y por proveedor, con el costo registrado. Todavía no reemplaza la proforma de COTBV: faltan fotos, PDF, PVP y CV.
+            Lo comprado por viaje y por proveedor, con el costo registrado. Todavía no reemplaza la proforma de COTBV: faltan sus fotos, PDF, PVP y CV.
           </p>
         </div>
         <Button variante="secundario" onClick={() => void descargarExcel()} disabled={!listo || vacia || descargando}>
