@@ -113,6 +113,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/compras/pagos", label: "Pagos comprometidos", ancho: "amplio" },
       // 08b: viajes, embarques y paquetes de las compras. Los tres roles leen y escriben (decisión 92); cerrar, reabrir y cancelar se ocultan por rol.
       { href: "/compras/agrupadores", label: "Viajes y embarques", ancho: "amplio" },
+      // 08q: qué se compró en cada viaje, a quién y a qué costo (Compras por viaje y Proforma interna), con su Excel. Solo lectura, los cuatro
+      // roles (decisión 602). Sin `roles`: `puedeVerRuta` autoriza por prefijo.
+      { href: "/compras/proformas", label: "Proformas", ancho: "amplio" },
       // 08c: fotos de las líneas, pensada para el celular. Los tres roles ven y escriben (fotos, descripción y modelo); limpiar huérfanas es del
       // admin dentro de la pantalla y la API lo exige con requireAdmin. Sin `roles`: `puedeVerRuta` autoriza por prefijo (ficha 08c §4.1).
       { href: "/compras/fotos", label: "Fotos" },

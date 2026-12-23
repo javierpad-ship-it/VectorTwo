@@ -1050,7 +1050,8 @@ export async function leerViaje(d: Db, id: string): Promise<Salida<ViajeDetalleA
   if (abiertas.error) return fallaDb(abiertas.error, "agrupadores: leer las validaciones de los embarques");
   conTarjetas(ix, nombres.data, k.data, abiertas.data);
   const embarques = delViaje.map((e) => embarqueApi(ix, e)).sort(ordenEmbarques);
-  return listo({ viaje: viajeApi(ix, v), compras, embarques });
+  const unidades_canceladas = compras.reduce((s, c) => s + (ix.lineasDeCompra.get(c.id) ?? []).reduce((t, l) => t + (l.activo ? l.unidades_canceladas : 0), 0), 0);
+  return listo({ viaje: viajeApi(ix, v), compras, embarques, unidades_canceladas });
 }
 
 async function viajeFresco(d: Db, id: string): Promise<Salida<ViajeApi>> {

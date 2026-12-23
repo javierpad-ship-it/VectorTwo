@@ -75,7 +75,7 @@ export function AgrupadoresPanel({ rol, perfilId, viajeActivoInicial }: { rol: R
     viajeActivoListo: activo.listo,
     usarComoViajeActivo: async (id) => {
       const ok = await activo.cambiar(id);
-      if (ok) setMensaje({ tono: "info", texto: "Viaje activo cambiado: las listas de Compras y de Viajes y embarques muestran solo este viaje." });
+      if (ok) setMensaje({ tono: "info", texto: "Viaje activo cambiado: las listas de Compras y de Viajes y embarques muestran solo este viaje, igual que la Proforma interna." });
     },
     viajeActivoOcupado: activo.ocupado,
     recargarBase,

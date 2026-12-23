@@ -282,6 +282,16 @@ describe("lecturas: viajes, embarques, opciones, sin asignar e historial", () =>
     expect((await unViaje(get("/x"), ctx("no-es-uuid"))).status).toBe(404);
   });
 
+  it("GET viaje (08q): dice cuántas unidades están canceladas, sin cambiar los totales", async () => {
+    const linea = tablaDe("compra_lineas").find((l) => l.compra_id === COMPRA_AGR.c101)!;
+    const antes = (await leer<ViajeDetalleApi>(await unViaje(get("/x"), ctx(VIAJE_AGR.v261001)))).data;
+    expect(antes.unidades_canceladas).toBe(0);
+    linea.unidades_canceladas = 120;
+    const r = (await leer<ViajeDetalleApi>(await unViaje(get("/x"), ctx(VIAJE_AGR.v261001)))).data;
+    expect(r.unidades_canceladas).toBe(120);
+    expect([r.viaje.totales.unidades, r.viaje.totales.costo]).toEqual([antes.viaje.totales.unidades, antes.viaje.totales.costo]);
+  });
+
   it("GET embarques: totales, responsable efectivo y avisos de cada uno (caso 9: heredado, faltante y sin responsable)", async () => {
     conCaso1();
     const r = await leer<{ embarques: EmbarqueApi[] }>(await listaEmbarques(get("/compras/embarques")));

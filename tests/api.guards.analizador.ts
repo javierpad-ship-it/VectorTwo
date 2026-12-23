@@ -390,6 +390,7 @@ export const LECTURAS_ABIERTAS_A_COMPRADOR: ReadonlySet<string> = new Set([
   "src/app/api/compras/proveedores/[id]/historial/route.ts#GET", // 08c, decisión 103
   "src/app/api/compras/route.ts#GET",
   "src/app/api/compras/pagos/route.ts#GET", // 08p §3.6, decisión 578 (hoja «Pagos comprometidos»: los cuatro roles)
+  "src/app/api/compras/proformas/route.ts#GET", // 08q §5.6, decisión 602 (Proformas y Compras por viaje: los cuatro roles)
   "src/app/api/compras/viajes/[id]/route.ts#GET",
   "src/app/api/compras/viajes/route.ts#GET",
   "src/app/api/equivalencias/route.ts#GET",

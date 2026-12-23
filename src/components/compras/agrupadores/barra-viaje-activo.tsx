@@ -9,11 +9,11 @@ import { etiquetaViaje, viajesParaSelector, VIAJE_SIN_VIAJE, VIAJE_TODOS } from 
 
 /** La explicación del viaje activo (la franja la muestra siempre; la variante compacta, en la `Ayuda` del «?»). */
 export const TEXTO_AYUDA_VIAJE_ACTIVO =
-  "Las listas de Compras y de Viajes y embarques muestran solo este viaje. Huecos y Flujo mensual no cambian: se compra por oportunidad.";
+  "Las listas de Compras y de Viajes y embarques muestran solo este viaje, igual que la Proforma interna. Huecos y Flujo mensual no cambian: se compra por oportunidad. Compras por viaje, en Proformas, tampoco: muestra todos.";
 
 /**
- * Barra del viaje activo (ficha 08b §3.8 y §4): «Todos», «Sin viaje (locales)» y los viajes abiertos y cerrados (los cerrados al final,
- * marcados). Filtra Compras, Viajes y embarques y Sin agrupador; NO filtra Huecos ni Flujo (decisión 2: se compra por oportunidad). Es una
+ * Barra del viaje activo (ficha 08b §3.8 y §4): «Todos», «Sin viaje» y los viajes abiertos y cerrados (los cerrados al final,
+ * marcados). Filtra Compras, Viajes y embarques, Sin agrupador y la Proforma interna (08q); NO filtra Huecos ni Flujo (decisión 2: se compra por oportunidad). Es una
  * preferencia por navegador: no da ni quita permisos. Presentacional: quien la usa le pasa el valor y `onCambiar` (`useViajeActivo`).
  *
  * UX 3 (§4.3, punto 4, y §5.5; decisión 413): la variante `compacta` es un selector más de la fila de campos del Registro de compras, con la
@@ -23,6 +23,9 @@ export const TEXTO_AYUDA_VIAJE_ACTIVO =
  * UX 5 (ficha `ux4-kit-y-accesibilidad.md` §3.6.2; decisión 445): el «?» es la `Ayuda` del kit. La explicación flota en un recuadro (no
  * empuja la rejilla) y el selector la sigue citando con `aria-describedby`: el recuadro lleva el `idAyuda` de aquí y está en el DOM aunque
  * oculto. Sin estado propio.
+ *
+ * 08q (decisión 604): «Sin viaje» no se llama «locales», porque también hay compras del exterior sin viaje. Proformas puede mostrar el viaje de un
+ * enlace que no está entre los del selector (cancelado o sin cargar): `textoSinOpcion` lo nombra, en vez de que se vea «Todos los viajes».
  */
 export function BarraViajeActiva({
   valor,
@@ -32,6 +35,7 @@ export function BarraViajeActiva({
   error,
   onCerrarError,
   compacta = false,
+  textoSinOpcion,
 }: {
   valor: string;
   viajes: readonly OpcionViajeApi[];
@@ -41,13 +45,18 @@ export function BarraViajeActiva({
   onCerrarError?: () => void;
   /** UX 3: selector de la fila de campos del Registro, con la explicación detrás de un «?». */
   compacta?: boolean;
+  /** 08q: cómo se llama `valor` cuando no está entre las opciones. Sin él, el selector se comporta como siempre. */
+  textoSinOpcion?: string;
 }) {
   const opciones = viajesParaSelector(viajes);
+  const conocido = valor === VIAJE_TODOS || valor === VIAJE_SIN_VIAJE || opciones.some((v) => v.id === valor);
+  const provisional = conocido ? null : (textoSinOpcion ?? null);
   const generado = useId().replace(/[^\w-]/g, "");
   const selector = (describe: string, id?: string) => (
     <Select id={id} value={valor} onChange={(e) => onCambiar(e.target.value)} disabled={ocupado} aria-describedby={describe}>
       <option value={VIAJE_TODOS}>Todos los viajes</option>
-      <option value={VIAJE_SIN_VIAJE}>Sin viaje (locales)</option>
+      <option value={VIAJE_SIN_VIAJE}>Sin viaje</option>
+      {provisional !== null && <option value={valor}>{provisional}</option>}
       {opciones.map((v) => (
         <option key={v.id} value={v.id}>
           {etiquetaViaje(v)}

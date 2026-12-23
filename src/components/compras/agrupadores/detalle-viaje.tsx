@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { EnlaceBoton } from "@/components/ui/enlace-boton";
 import { useConfirmar } from "@/components/ui/use-confirmar";
+import { hrefProformaDeViaje, textoCanceladasViaje } from "@/components/proformas/vista-proformas";
 import type { Rol } from "@/lib/auth/roles";
 import type { AsignableApi, AvisoDetalleApi, EntregaSinEmbarqueApi, OpcionesAgrupadoresApi, ViajeApi, ViajeDetalleApi } from "@/lib/compras/agrupadores/tipos-api";
 import { ETIQUETA_AVISO_AGRUPADOR } from "@/lib/compras/agrupadores/tipos-api";
@@ -84,6 +86,8 @@ export function DetalleViaje({
   const sinEmbarque = useSinAsignar({ viaje_id: viaje.id });
   const sinViaje = useSinAsignar(dialogo?.tipo === "agregar" ? {} : null);
   const cancelado = viaje.estado === "cancelado";
+  // 08q: la Proforma descuenta las canceladas y este detalle no, así que sus cifras no serán las mismas.
+  const canceladas = cancelado ? null : textoCanceladasViaje(detalle.unidades_canceladas);
   const puedeCancelar = puedeCerrarOCancelar(rol);
   const entregas = sinEmbarque.datos?.entregas ?? [];
 
@@ -177,6 +181,12 @@ export function DetalleViaje({
             Nuevo embarque del viaje
           </Button>
         )}
+        {/* 08q: la Proforma interna de este viaje; no cambia el viaje activo. */}
+        {!cancelado && (
+          <EnlaceBoton href={hrefProformaDeViaje(viaje.id)} variante="secundario" aria-describedby={canceladas === null ? undefined : `canceladas-${viaje.id}`}>
+            Proforma del viaje
+          </EnlaceBoton>
+        )}
         {!cancelado && !esActivo && (
           <Button variante="secundario" disabled={ocupadoActivo} onClick={onUsarActivo}>
             Usar como viaje activo
@@ -197,6 +207,11 @@ export function DetalleViaje({
           <Button variante="peligro" onClick={() => setDialogo({ tipo: "cancelar" })}>
             Cancelar viaje
           </Button>
+        )}
+        {canceladas !== null && (
+          <p id={`canceladas-${viaje.id}`} className="basis-full text-sm text-tinta-suave" data-canceladas-viaje="">
+            {canceladas}
+          </p>
         )}
       </div>
 

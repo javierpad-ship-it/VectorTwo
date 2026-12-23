@@ -83,6 +83,8 @@ const ESPERADAS: Esperada[] = [
   { ruta: "compras/[id]/pagos/[pagoId]/pagado/route.ts", metodo: "POST", guard: "requireUser" },
   { ruta: "compras/[id]/pagos/[pagoId]/desmarcar/route.ts", metodo: "POST", guard: "requirePlanner" },
   { ruta: "compras/pagos/route.ts", metodo: "GET", guard: "requireUser" },
+  // 08q (§4.1 y §5.6): Proformas y Compras por viaje, de solo lectura para los cuatro roles (decisión 602).
+  { ruta: "compras/proformas/route.ts", metodo: "GET", guard: "requireUser" },
 ];
 /** Escrituras abiertas a los tres roles (el rol o la propiedad se deciden dentro). */
 const ESCRITURAS_REQUIRE_USER = new Set([
@@ -115,7 +117,7 @@ const esDe08c = (ruta: string) =>
 const rutasM8 = [...rutasDeApi(path.join(API, "flujo")), ...rutasDeApi(path.join(API, "compras"))].filter((r) => !esDeAgrupadores(r) && !esDe08c(r));
 
 describe("rutas de M8: guards de la ficha (sección 7)", () => {
-  it("son exactamente las 40 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b, 08h T2, 08h §12 y 08p (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
+  it("son exactamente las 41 de 0.13.0, 08b-1b, 08g, 08e, 08h T3b, 08h T2, 08h §12, 08p y 08q (sin DELETE de compras: se cancelan; sin «Aceptar sugerencia»; las de proveedores y fotos son de 08c)", () => {
     const encontradas: string[] = [];
     for (const r of rutasM8) {
       const limpio = limpiar(readFileSync(r, "utf8"));

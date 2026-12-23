@@ -324,7 +324,7 @@ describe("datos, kit de UI y errores", () => {
 describe("menú y acceso por rol", () => {
   const compras = NAV_SECTIONS.find((s) => s.title === "Compras");
 
-  it("la sección Compras trae Huecos, Flujo mensual, Necesidades de compra (08l), Compras, Viajes y embarques (08b), Fotos y Proveedores (08c), sin pendiente y para los tres roles", () => {
+  it("la sección Compras trae Huecos, Flujo mensual, Necesidades de compra (08l), Compras, Viajes y embarques (08b), Proformas (08q), Fotos y Proveedores (08c), sin pendiente y para los tres roles", () => {
     expect(compras?.roles).toEqual(["admin", "planner", "comprador", "gerente_compras"]);
     expect(compras?.links.map((l) => [l.href, l.label])).toEqual([
       ["/compras", "Huecos"],
@@ -333,6 +333,7 @@ describe("menú y acceso por rol", () => {
       ["/compras/registro", "Registro de compras"],
       ["/compras/pagos", "Pagos comprometidos"],
       ["/compras/agrupadores", "Viajes y embarques"],
+      ["/compras/proformas", "Proformas"],
       ["/compras/fotos", "Fotos"],
       ["/compras/proveedores", "Proveedores"],
     ]);
@@ -344,8 +345,8 @@ describe("menú y acceso por rol", () => {
 
   it("los tres roles ven la sección y pueden abrir sus rutas, también por URL directa", () => {
     for (const rol of ["admin", "planner", "comprador"] as const) {
-      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(8);
-      for (const ruta of ["/compras", "/compras/flujo", "/compras/necesidades", "/compras/registro", "/compras/registro/", "/compras/pagos", "/compras/agrupadores", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
+      expect(seccionesVisibles(rol).find((s) => s.title === "Compras")?.links).toHaveLength(9);
+      for (const ruta of ["/compras", "/compras/flujo", "/compras/necesidades", "/compras/registro", "/compras/registro/", "/compras/pagos", "/compras/agrupadores", "/compras/proformas", "/compras/fotos", "/compras/proveedores"]) expect(puedeVerRuta(rol, ruta), `${rol} ${ruta}`).toBe(true);
     }
   });
 

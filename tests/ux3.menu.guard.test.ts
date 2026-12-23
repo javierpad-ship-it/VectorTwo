@@ -46,6 +46,8 @@ const GUARD_0_29_0: Record<string, Rol[]> = {
   "/compras/necesidades": TODOS,
   // M8 (ficha 08p §4.5): «Pagos comprometidos», ruta nueva posterior a la 0.29.0. Entrada de Compras, para los cuatro roles (prefijo /compras).
   "/compras/pagos": TODOS,
+  // M8 (ficha 08q §5.1): «Proformas», ruta nueva posterior a la 0.29.0. Entrada de Compras, para los cuatro roles (prefijo /compras).
+  "/compras/proformas": TODOS,
   // SEG 1 (§4.1, decisión 509): «Mi cuenta», ruta nueva posterior a la 0.29.0. Fuera de la lista del menú (`enMenu: false`; su entrada va en el
   // pie, junto a «Cerrar sesión») y abierta a los cuatro roles.
   "/cuenta": TODOS,

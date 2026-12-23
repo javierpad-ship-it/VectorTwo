@@ -120,7 +120,7 @@ De las 11 que faltan, **8 ya están especificadas** y solo hay que construirlas:
 
 | Orden | Entrega | Qué cierra de la matriz | Migración | Por qué en este lugar |
 |---|---|---|---|---|
-| 1 | **P1 · Proformas y Compras por viaje** (§4) | 22, 30–36 | `00E2_parametros_precio` (la de 08c) | Es lo que Javier usa cada semana en COTBV y lo que más se modificó allí después de 08c. Solo lee lo ya cargado (las compras de «Por recibir 261201»): **no toca el flujo** ni la escritura de compras |
+| 1 | **P1 · Proformas y Compras por viaje** (§4; ficha vigente: [08q](08q-proformas-y-compras-por-viaje.md)) | 22, 30–36 | `00E2_parametros_precio` (la de 08c) | Es lo que Javier usa cada semana en COTBV y lo que más se modificó allí después de 08c. Solo lee lo ya cargado (las compras de «Por recibir 261201»): **no toca el flujo** ni la escritura de compras |
 | 2 | **P2 · Galería, Reporte Directorio y Resumen del viaje** (§5.1) | 13, 25, 27, 28, 40, 43, 46 | ninguna | Completa las salidas de COTBV: galería, árbol para el Directorio y totales del viaje. Usa los precios de P1 |
 | 3 | **P3 · Registrar compras desde el celular** (§5.2) | 2, 14, 15, 16, 17 | sí (funciones de captura, de la reserva de `0.13.1`) | Es lo que permite **apagar COTBV** antes del próximo viaje. Es la más grande, cambia el flujo y necesita respuestas de Javier (preguntas 3 a 5) y su propia ficha |
 | 4 | **P4 · Pendientes con cobertura y «Comprar»** (§5.3) | 44 | ninguna | Cierra la última pantalla de COTBV. Solo tiene sentido con P3 («Comprar» abre la captura) |
@@ -133,6 +133,8 @@ De las 11 que faltan, **8 ya están especificadas** y solo hay que construirlas:
 - **Nunca dos en paralelo**: P1, P2, 08b-2 y P3 tocan `nav.ts`, `src/lib/compras/consultas.ts` y `src/lib/compras/tipos-api.ts` (08c §0.3).
 
 ## 4. Entrega P1 · Proformas y Compras por viaje (detalle para construir)
+
+> **Reemplazada el 2026-12-23 por la ficha [08q · Proformas y Compras por viaje](08q-proformas-y-compras-por-viaje.md)**, que es la que se construye. Lo de abajo queda como historial (versión `0.20.0`). Cambios principales: sin migración ni tabla `parametros_precio` (M15 ya guarda factor, TC e IGV), dos rutas en lugar de una, y PVP, CV y margen en espera de saber qué incluye el costo en soles. Las preguntas 2, 7 y 8 de §8 siguen en 08q §14, con su defecto.
 
 ### 4.1 Alcance
 

@@ -335,7 +335,13 @@ export type CompraDeViajeApi = {
 };
 
 /** `GET /api/compras/viajes/[id]`. */
-export type ViajeDetalleApi = { viaje: ViajeApi; compras: CompraDeViajeApi[]; embarques: EmbarqueApi[] };
+export type ViajeDetalleApi = {
+  viaje: ViajeApi;
+  compras: CompraDeViajeApi[];
+  embarques: EmbarqueApi[];
+  /** 08q: unidades canceladas de las compras del viaje. `totales` y `compras` las incluyen; la Proforma las descuenta, y el detalle lo explica. */
+  unidades_canceladas: number;
+};
 
 /** `POST /api/compras/viajes/[id]/compras`: `compras` son las revisiones nuevas. Con el viaje cerrado, `avisos` trae `viaje_cerrado`. */
 export type RespuestaAsignarViajeApi = { viaje: ViajeApi; compras: { id: string; revision: number }[]; avisos: AvisoDetalleApi[] };

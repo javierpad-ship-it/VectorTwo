@@ -70,6 +70,7 @@ const viajeDetalle = (): ViajeDetalleApi => ({
   viaje: viajeApi261001(),
   compras: [{ id: COMPRA_AGR.c101, numero: "C-000101", revision: 3, estado: "confirmada", proveedor: { id: PROVEEDOR_AGR.feria, nombre: "Feria Sur" }, fecha_compra: "2026-10-08", unidades: 1500, costo: { PEN: 0, USD: 41500 }, unidades_sin_embarque: 1000 }],
   embarques: [embarqueApi261101()],
+  unidades_canceladas: 0,
 });
 
 // La lista de embarques en tarjetas (08f §5.1), su cabecera y la tarjeta «Sin embarque»: `tests/agrupadores.tarjetas.pantalla.test.ts`.
@@ -86,14 +87,20 @@ describe("filtros y barra del viaje activo", () => {
     expect(html(createElement(FiltrosEmbarques, { parametros: { ...PARAMETROS_AGRUPADORES_VACIOS, pendiente: "todos" }, mio: false, onCambiar: noop }))).toContain("Quitar filtros");
   });
 
-  it("la barra: Todos, Sin viaje (locales), abiertos primero y cerrados al final marcados; con el texto de lo que filtra", () => {
+  it("la barra: Todos, Sin viaje, abiertos primero y cerrados al final marcados; con el texto de lo que filtra", () => {
     const h = html(createElement(BarraViajeActiva, { valor: "todos", viajes: opciones().viajes, onCambiar: noop }));
     expect(h).toContain("Todos los viajes");
-    expect(h).toContain("Sin viaje (locales)");
-    expect(h).toContain("Las listas de Compras y de Viajes y embarques muestran solo este viaje");
+    // 08q, decisión 604: sin viaje no quiere decir local.
+    expect(h).toContain(">Sin viaje</option>");
+    expect(h).not.toContain("locales");
+    expect(h).toContain("Las listas de Compras y de Viajes y embarques muestran solo este viaje, igual que la Proforma interna.");
     expect(h.indexOf("261001 · Feria Sur")).toBeLessThan(h.indexOf("260901 · Taller Lima"));
     expect(h).toContain("(cerrado)");
     expect(html(createElement(BarraViajeActiva, { valor: "todos", viajes: [], onCambiar: noop, error: "No se pudo guardar." }))).toContain("No se pudo guardar.");
+    // 08q: un viaje que no está entre las opciones solo se nombra si quien usa la barra dice cómo.
+    const ajeno = "80000000-0000-4000-8000-000000000999";
+    expect(html(createElement(BarraViajeActiva, { valor: ajeno, viajes: [], onCambiar: noop }))).not.toContain(ajeno);
+    expect(html(createElement(BarraViajeActiva, { valor: ajeno, viajes: [], onCambiar: noop, textoSinOpcion: "No está" }))).toMatch(new RegExp(`value="${ajeno}"[^>]*>No está<`));
   });
 });
 
@@ -277,8 +284,16 @@ describe("viajes", () => {
   it("detalle: compras (agregar y quitar), embarques del viaje y «Sin embarque» con «Asignar a embarque…»", () => {
     const props = { detalle: viajeDetalle(), perfilId: PERFIL_AGR.c1, asignables, opciones: opciones(), viajes: [viajeApi261001()], esActivo: false, ocupadoActivo: false, hrefEmbarque: (id: string) => `/e/${id}`, onUsarActivo: noop, onRecargar: sinHacer, onMensaje: noop };
     const h = html(createElement(DetalleViaje, { ...props, rol: "comprador" }));
+    // 08q: la Proforma interna de este viaje, sin cambiar el viaje activo.
+    expect(h).toMatch(/<a[^>]*href="\/compras\/proformas\?vista=interna&amp;viaje=[0-9a-f-]{36}"[^>]*>Proforma del viaje</);
     for (const t of ["Viaje 261001 · Feria Sur · oct-2026", "Compras del viaje", "Agregar compras", "Quitar del viaje", "C-000101", "Embarques del viaje", "Embarque 261101", "Sin embarque", "Asignar a embarque…", "Nuevo embarque del viaje", "Usar como viaje activo", "Historial del viaje"]) expect(h, t).toContain(t);
     expect(h).not.toMatch(/Cerrar viaje|Cancelar viaje|Reabrir viaje/);
+    // 08q (QA): sin canceladas no hay nada que explicar; con ellas, el enlace lo dice.
+    expect(h).not.toContain("data-canceladas-viaje");
+    const conCanceladas = html(createElement(DetalleViaje, { ...props, detalle: { ...viajeDetalle(), unidades_canceladas: 20 }, rol: "comprador" }));
+    expect(conCanceladas).toContain("Este viaje tiene 20 unidades canceladas. Aquí cuentan en las unidades y el costo; la Proforma las descuenta.");
+    const nota = /<a[^>]*aria-describedby="(canceladas-[^"]+)"[^>]*>Proforma del viaje</.exec(conCanceladas)?.[1];
+    expect(conCanceladas).toContain(`<p id="${nota}"`);
     const admin = html(createElement(DetalleViaje, { ...props, rol: "admin" }));
     expect(admin).toContain("Cerrar viaje");
     expect(admin).toContain("Cancelar viaje");
