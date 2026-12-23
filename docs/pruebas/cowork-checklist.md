@@ -10,7 +10,7 @@ Objetivo: recorrer las pantallas nuevas con un navegador real, que es lo único 
 2. La base es la de producción (no hay otra). No pulses **Retirar**, **Aprobar esta curva**, **Aprobar** un crecimiento, **Reaprobar**, **Desactivar**, **Eliminar**, **Cerrar proyección**, **Cancelar** una compra, **Confirmar ingreso**, **Cambiar fechas** de un embarque, **Programar lo al barrer**, **Registrar OC** o **Cambiar OC**, **Quitar** una foto, **Eliminar** un proveedor, **Limpiar fotos huérfanas**, **Traer fotos**, **Aceptar sugerencia**, **Aplicar** una importación (de compras o de agrupadores), **Cancelar** o **Cerrar** un viaje, embarque o paquete, **Generar propuesta IA**, **Regenerar**, **Aceptar IA**, **Aprobar** o **Reaprobar** en la pestaña Aprobación, **Deshacer esta aprobación**, **Decidir** en Aprobación de dirección, **Guardar borrador** de una compra nueva, **Editar cabecera**, **Editar**, **Quitar** o **Agregar línea** en una compra, **Confirmar compra**, **Cerrar**, **Cerrar seleccionados**, **Cerrar paquete**, **Marcar como recibidos**, **Reprogramar** o **Deshacer** en «Por cerrar», **Definir**, **Editar**, **Quitar** o **Guardar nueva versión** en Precios objetivo ni **Nueva evaluación** (esta última cuesta dinero, como **Decidir**) en ningún sitio, salvo en un paso ✍️ que Javier haya autorizado. No edites maestros, tiendas, marcas ni agrupaciones fuera de lo que diga un paso ✍️.
 3. Los únicos pasos que escriben datos son los marcados con ✍️ (crear periodos atípicos, aprobar curvas, aprobar y reaprobar crecimientos, sincronizar y confirmar factores del Niño, importar, crear, editar, confirmar y mover compras, cerrar, reprogramar y deshacer llegadas vencidas, definir, editar, quitar e importar precios objetivo y guardar parámetros teóricos, subir fotos de líneas y completar fichas de proveedores y de líneas, cambiar un parámetro, y en dos pasos tocar un maestro y revertirlo). En la sección AD esos pasos van marcados **(escribe)** y también incluyen dar el rol de gerente de compras y escribir con él. Antes de cada ✍️, pide confirmación a Javier y espera su "sí" **en ese paso**; una autorización general no vale. Si Javier no lo autoriza, salta el paso, anótalo como "no ejecutado" y sigue.
 4. En cada paso: captura de pantalla, qué esperabas, qué viste, y si hubo errores en la consola del navegador. Si algo se ve lento (más de 3 s), anótalo con el tiempo.
-5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD, **0.35.7 · Contactos** o posterior para la BE, **0.36.0 · SEG 1** o posterior para la BC, **0.37.0 · Necesidades** o posterior para la BF, **0.38.0 · Embarques** o posterior para la BG, **0.38.1 · Temporada** o posterior para la BI, **0.39.0 · Importador** o posterior para la BH, **0.39.1 · Sin OC** o posterior para la BJ, **0.40.0 · Pagos** o posterior para la BK). Si es otra, detente y avisa.
+5. Anota la versión que aparece al pie del menú: debe ser la que Javier diga para la sección que vas a recorrer (**0.9.7 · M6** para la D, **0.12.1 · M6** o posterior para la I, **0.13.0 · M8** o posterior para la J, **0.14.0 · M6** o posterior para la K, **0.15.0 · M7** o posterior para la L, **0.15.0 · M7 c** o posterior para la N, **0.16.0 · M8 b** o posterior para la O, **0.16.1 · M7 d** o posterior para la P, **0.17.0 · M8 b** o posterior para la Q, **0.18.0 · M8 c** o posterior para la R, **0.19.0 · M14** o posterior para la S, **0.19.1 · M7 g** o posterior para la T, **0.20.0 · M7 i** o posterior para la U, **0.21.0 · M7 j** o posterior para la V, **0.22.0 · M7 k** o posterior para la W, **0.22.2 · M7 m** o posterior para la X, **0.22.3 · M7 n** o posterior para la Y, **0.22.4 · M8 f** o posterior para la Z, **0.23.0 · M8 g** o posterior para la AA, **0.24.0 · M8 e** o posterior para la AB, **0.25.0 · M15** o posterior para la AC, **0.26.0 · M0 b** o posterior para la AD, **0.26.1 · M8 h1** o posterior para la primera parte de la AE y **0.28.0 · M8 h** o posterior para la segunda, **0.28.1 · M8 i** o posterior para la AF, **0.26.2 · UX 1** o posterior para la AG, **0.27.0 · M7 p** o posterior para la AH, **0.29.0 · M7 q** o posterior para la AI, **0.30.0 · UX 3** o posterior para la AJ, **0.30.1 · UX 5** o posterior para la AL, **0.31.0 · M7 r** o posterior para la AK, **0.32.0 · M7 s** o posterior para la AM, **0.32.2 · UX 6** o posterior para la AN, **0.32.3 · UX 7** o posterior para la AO, **0.32.6 · UX 7c** o posterior para la AP, **0.32.7 · UX 8** o posterior para la AQ, **0.33.0 · M16** o posterior para la AR, **0.33.2 · M8 j** o posterior para la AS, **0.33.4 · M16** o posterior para la AT, **0.33.6 · M16** o posterior para la AU, **0.34.0 · M16** o posterior para la AV, **0.35.0 · M7** o posterior para la AW, **0.35.3 · REND 1** o posterior para la AX, **0.35.2 · UX 8** o posterior para la AY, **0.35.4 · UX 9** o posterior para la BA, **0.35.5 · UX 10** o posterior para la BB, **0.35.6 · UX 12** o posterior para la BD, **0.35.7 · Contactos** o posterior para la BE, **0.36.0 · SEG 1** o posterior para la BC, **0.37.0 · Necesidades** o posterior para la BF, **0.38.0 · Embarques** o posterior para la BG, **0.38.1 · Temporada** o posterior para la BI, **0.39.0 · Importador** o posterior para la BH, **0.39.1 · Sin OC** o posterior para la BJ, **0.40.0 · Pagos** o posterior para la primera parte de la BK, **0.40.1 · Pagos** o posterior para la segunda). Si es otra, detente y avisa.
 6. Los números de este documento van con punto decimal (0.66), como los muestra la pantalla; si ves una coma como separador decimal en algún texto de la pantalla, anótalo como hallazgo.
 
 ## A. Roles y seguridad (comprador)
@@ -2142,7 +2142,9 @@ Además, en cada paso: no hay errores en la consola.
 
 ## BK. Forma de pago de las compras y hoja de pagos comprometidos (hito de `0.40.0 · Pagos`, ficha `docs/modulos/08p-forma-de-pago.md`, §6, criterios 1 a 16; decisiones 570 a 584)
 
-Contexto: desde esta versión cada compra dice cómo y cuándo se le paga al proveedor. Al crearla en Nueva compra se elige una de cinco modalidades (Adelanto, Contado, Crédito, Adelanto + contado, Adelanto + crédito) y se escriben a mano la fecha probable y el monto de cada parte. La casilla «Pagos con IGV» dice si los montos incluyen el IGV, y el pie compara la suma con el valor para pagar **solo como aviso**. El único bloqueo nuevo: sin forma de pago no se propone ni se emite la OC. Los cuatro roles marcan pagado en las compras con OC emitida; desmarcar es solo de gestión, con motivo. La hoja nueva **Pagos comprometidos** (`/compras/pagos`) suma lo que falta pagar por moneda, tipo y mes. Migraciones `0065` y `0066`. (La segunda parte de la BK será de la `0.40.1 · Pagos`.)
+Contexto: desde esta versión cada compra dice cómo y cuándo se le paga al proveedor. Al crearla en Nueva compra se elige una de cinco modalidades (Adelanto, Contado, Crédito, Adelanto + contado, Adelanto + crédito) y se escriben a mano la fecha probable y el monto de cada parte. La casilla «Pagos con IGV» dice si los montos incluyen el IGV, y el pie compara la suma con el valor para pagar **solo como aviso**. El único bloqueo nuevo: sin forma de pago no se propone ni se emite la OC. Los cuatro roles marcan pagado en las compras con OC emitida; desmarcar es solo de gestión, con motivo. La hoja nueva **Pagos comprometidos** (`/compras/pagos`) suma lo que falta pagar por moneda, tipo y mes. Migraciones `0065` y `0066`. La segunda parte de la BK, más abajo, es de la `0.40.1 · Pagos`.
+
+**Si la recorres con la `0.40.1` ya publicada**, cambia esto: el pie dice `0.40.1 · Pagos` (paso 1); el Excel de la hoja trae tres hojas y no una (paso 6); y la vista previa del importador avisa antes de aplicar qué compras quedarán sin forma de pago (paso 7). Las cifras de «76 compras» son del 2026-12-20: si ya se crearon o completaron compras, compara contra lo que diga el aviso al empezar.
 
 **Esta sección escribe en producción.** Los pasos marcados **(escribe)** necesitan el «sí» de Javier en ese paso. Todo lo creado lleva **«PRUEBA-08P-n»** en la referencia y los motivos dicen «PRUEBA BK». Las compras de prueba suman como posibles en el Flujo, Huecos e Inicio hasta que se desestimen, y la que llega a OC emitida suma como firme hasta que se cancele: la limpieza (paso 21) las saca a todas. Una forma de pago guardada **no se puede borrar** (una compra con partes no vuelve a cero), así que la limpieza es desestimar o cancelar la compra; sus partes quedan en el historial.
 
@@ -2216,9 +2218,97 @@ Además, en cada paso: no hay errores en la consola.
 **Validación de negocio (Javier).**
 - ¿Las cinco modalidades cubren todas las formas en que pagas a tus proveedores?
 - ¿La hoja te sirve como flujo de caja de lo comprometido? ¿Se entiende «Vencido sin marcar como pagado»?
-- ¿Cómo vas a completar la forma de pago de las 76 compras de hoy: a mano, o esperas la hoja `PAGOS` del importador de la E2, que también carga lo ya pagado?
+- ¿Cómo vas a completar la forma de pago de las 76 compras de hoy: a mano, o con la hoja `PAGOS` del importador (desde la `0.40.1`), que también carga lo ya pagado?
 - Las 37 compras de proveedores de EE. UU. siguen registradas en soles, y así salen en la hoja: ¿cuándo y cómo las corregimos? Es una tarea de datos aparte.
 - ¿Siguen valiendo los valores por defecto (ficha §11)?
   - **572:** «Pagos con IGV» viene marcada en soles y desmarcada en dólares, con aviso si el proveedor es de otro país.
   - **572:** el cuadre avisa cuando la diferencia pasa de 1.00 en la moneda de la compra.
   - **577:** la hoja muestra 12 meses desde el actual (se puede pasar a 6 o 18).
+
+## BK, segunda parte. Importar la forma de pago y completar la hoja (hito de `0.40.1 · Pagos`, ficha `docs/modulos/08p-forma-de-pago.md`, §6, criterios 17 a 23; decisiones 573, 577, 579, 582 y 585 a 589)
+
+Contexto: la forma de pago ya se puede cargar desde Excel, con la hoja `PAGOS` del importador de compras. Sirve para compras nuevas y, sobre todo, para completar de una vez las que ya existen, con un archivo solo con esa hoja. Lo ya pagado entra con `PAGADO_EL`. La hoja Pagos comprometidos suma «Todo en soles (referencial)», «Mostrar pagados» y un Excel de tres hojas. Las fechas de pago avisan si no calzan con la llegada, sin bloquear. Migración `0067`.
+
+**Esta sección escribe en producción.** Los pasos marcados **(escribe)** necesitan el «sí» de Javier en ese paso. Todo lo creado lleva **«PRUEBA-08P2-n»** en la referencia (el embarque, «PRUEBA-08P2-EMB») y los motivos dicen «PRUEBA BK».
+
+**Ningún paso toca una compra real.** Una parte marcada como pagada deja historial y una forma de pago guardada no se borra; por eso `PAGADO_EL` se prueba con «PRUEBA-08P2-2», creada con la **carga inicial**. Es la única vía que deja una compra con la OC emitida y sin forma de pago, la misma situación de las compras actuales. Hasta la limpieza (paso 19) esa compra suma 1 unidad como firme en el Flujo; las otras tres, como posibles. En cualquier vista previa, **si aparece una compra que no sea «PRUEBA-08P2-n», no apliques y avisa.**
+
+**Prerrequisitos.**
+- La `0.40.1 · Pagos` publicada y la `0067` aplicada en Vector2 (aplicada el 2026-12-22).
+- Tu admin A (que también aprueba como JPA), un planner P si lo hay (si no, A hace su parte) y el comprador C1. Laptop con Chrome y **Microsoft Excel**, e iPhone con la app instalada (o Chrome con una ventana de 390 px).
+- Un proveedor real **con contacto completo**, del exterior. Te lo da el coordinador; no se escribe en el repo.
+- Cuatro archivos, armados con la plantilla del paso 2. Todas las compras van en USD, con **una línea de 1 unidad y costo 1000**, y con llegada en un mes futuro.
+
+| Archivo | Hoja `COMPRAS` | Hoja `PAGOS` |
+|---|---|---|
+| A | «PRUEBA-08P2-3» y «PRUEBA-08P2-4» | de la 3: ADELANTO 300 y CREDITO 700, con `CON_IGV` = NO en la primera fila; de la 4: ADELANTO 300 y CONTADO con el monto **`1,5` escrito como texto** (con un apóstrofo delante) |
+| B | vacía | las dos filas de la 3, iguales, y las dos de la 4 con el CONTADO corregido a 700 |
+| C | solo «PRUEBA-08P2-2», con fecha de compra de hace un mes | sin filas (borra las de ejemplo) |
+| D | vacía | de la 2: ADELANTO 300 con `FECHA` y `PAGADO_EL` de ayer, y CREDITO 700 con fecha futura |
+
+### En la PC (Chrome)
+
+1. **Versión.** El pie del menú dice `0.40.1 · Pagos`.
+2. **Plantilla (C1).** En Registro › «Importar compras», «Descargar plantilla (Excel)». Ábrela en Microsoft Excel:
+   - trae la hoja `PAGOS` con `PROVEEDOR`, `REFERENCIA`, `CON_IGV`, `TIPO`, `FECHA`, `MONTO`, `NOTA` y `PAGADO_EL`, y dos filas de ejemplo;
+   - INSTRUCCIONES tiene la sección «FORMA DE PAGO (HOJA PAGOS)», con las cinco modalidades y una fila por columna. El plegable «¿Cómo lleno el archivo?» dice lo mismo;
+   - una fecha escrita en `FECHA` se ve como fecha y un monto, con dos decimales.
+3. **Avisos de fecha (C1, escribe).** En Nueva compra creo «PRUEBA-08P2-1», una línea de 1 unidad, costo 1000, que llega en un mes futuro; «Adelanto + contado».
+   - Pongo el adelanto **después** del mes de llegada: bajo su fila sale «Un adelanto se paga antes de que llegue la mercadería (llega en …).».
+   - Lo cambio a una fecha anterior a la llegada y el contado al mes de llegada: los avisos desaparecen.
+   - Vuelvo a poner el adelanto tarde y **guardo igual**: no bloquea. En Registro, la compra lleva el chip «Revisar fechas de pago» y la columna «Forma de pago» dice «Adel. + cont.».
+   - En el detalle, «Editar forma de pago»: dejo el adelanto antes de la llegada y el contado en el mes de llegada. El chip desaparece.
+4. **Mover el embarque recalcula el aviso (A, escribe).** Creo el embarque «PRUEBA-08P2-EMB», **con el código escrito a mano** y el Ingreso CD en el mes de llegada, y le asigno «PRUEBA-08P2-1» («Asignar a embarque…»). Con «Cambiar fechas» llevo el Ingreso CD tres meses más adelante, con el Ingreso al stock sin fijar y el motivo «PRUEBA BK».
+   - En el detalle de la compra, la fecha del contado **no cambió**, y debajo sale «El contado se paga al recibir: la mercadería llega en …».
+   - En Registro vuelve el chip «Revisar fechas de pago».
+5. **Filtros de Registro (A).** «Más filtros» › «Forma de pago» ofrece Todas, Sin forma de pago, Pagos no cuadran y Revisar fechas de pago. Con la última aparece «PRUEBA-08P2-1»; el filtro queda en la URL (`forma_pago=con_avisos`) y se quita desde la barra.
+6. **Importar compras con `PAGOS` (C1, escribe).** Subo el archivo A y previsualizo.
+   - «Forma de pago (hoja PAGOS)»: la 3 entra con «Adelanto + crédito: 1 + 1» y «Sin IGV».
+   - «Filas de la hoja PAGOS que no entran» lista las dos filas de la 4: la del `1,5`, con «no es un monto claro», y la otra, «Entra cuando corrijas la fila …». El número es el de la fila en Excel. «Descargar estas filas (CSV)» las baja.
+   - Aplico: se crean **las dos** compras. La 3, con su forma de pago; la 4, «Sin forma de pago», con el enlace «Completar».
+7. **Completar con un archivo solo con `PAGOS` (C1, escribe).** Subo el archivo B.
+   - No pide elegir columnas: el paso 2 se llama «Revisar» y dice que el archivo no trae compras nuevas.
+   - La vista previa dice «Se completará la forma de pago de 1 compra.»; la 4 sale «Se completa» y la 3, «Ya la tenía igual».
+   - El botón dice «Aplicar · completa 1 compra». Aplico: la 4 queda con «Adelanto + contado: 1 + 1» y no se creó ninguna compra.
+8. **No sobrescribe ni duplica (C1).** Subo otra vez el archivo B y previsualizo: las dos salen «Ya la tenía igual» y el botón dice «Aplicar · nada que completar». Cambio en el Excel un monto de la 3 y previsualizo de nuevo: sale «Ya tiene otra forma de pago» y no se puede aplicar.
+9. **Compra con OC emitida y sin forma de pago (A, escribe).** En el importador marco «Carga inicial de compras ya hechas», con el motivo «PRUEBA BK», subo el archivo C, compruebo que solo trae «PRUEBA-08P2-2» y aplico. Queda con la OC emitida, el sello «Sin aprobación» y «Sin forma de pago». **Desmarca la casilla al terminar.**
+10. **La hoja `SIN_FORMA_DE_PAGO` (A).** En Pagos comprometidos, «Descargar Excel». Trae `PAGOS`, `POR_MES` y `SIN_FORMA_DE_PAGO`, y abre sin avisos de reparación. «PRUEBA-08P2-2» está en la tercera, con «OC EMITIDA» en Sí y cómo completarla. Copio de ahí su `PROVEEDOR` y su `REFERENCIA` al archivo D.
+11. **El Excel de Pagos comprometidos no se importa (A).** Subo ese mismo Excel al importador: lo rechaza y dice qué columnas le faltan a su hoja `PAGOS`. No se envía nada.
+12. **`PAGADO_EL` como comprador (C1).** Subo el archivo D y previsualizo: la fila pagada dice «No admite pagos ya hechos», con «No puedes importar pagos ya hechos: lo hacen el administrador, el planner o el gerente de compras.»; la otra, que entra cuando se corrija la primera. El botón dice «Aplicar · nada que completar».
+13. **`PAGADO_EL` como planner (P o A, escribe).** Con el mismo archivo D, la vista previa dice «Se completará la forma de pago de 1 compra. Entran 2 partes de pago: 1 ya pagada y 1 por pagar.». Al aplicar, el diálogo avisa que las partes pagadas quedan marcadas a mi nombre. En el detalle, el adelanto dice «Pagado el …», con la fecha de ayer, y el crédito, «Por pagar». El historial dice de qué archivo vino.
+14. **Todo en soles (A).** En Pagos comprometidos, Moneda › «Todo en soles (referencial)»: queda un solo bloque, con la frase «Los pagos en dólares van convertidos al TC teórico S/ … por US$ (versión …), referencial. Se siguen pagando en dólares.». Cada parte de las compras de prueba muestra debajo su monto en dólares. Vuelvo a «Todas, por separado».
+15. **Mostrar pagados (A).** Anoto los cuatro KPIs y enciendo «Mostrar pagados».
+    - Aparece la columna gris «Pagado (últimos 12 meses)», a la izquierda de «Vencido», con los US$ 300 de «PRUEBA-08P2-2».
+    - En el detalle, esa parte dice «Pagado el …» y quién la marcó.
+    - **Los KPIs y el «Total» no cambian.**
+    - «Descargar Excel»: `PAGOS` suma «Pagado el» y «Marcado por».
+16. **Correo a SA (A, escribe).** Envío «PRUEBA-08P2-1» a aprobación y la apruebo como JPA. En «Enviar a SA por correo…» (puede abrirse solo), la vista previa trae «Forma de pago» con las dos partes, su fecha, su monto y el total. **Cierro sin abrir el correo, sin copiarlo y sin registrar el envío.** Si una compra real en Aprobación JPA sigue sin forma de pago, abro su vista previa solo para leer «Sin forma de pago» y cierro igual. Si no hay ninguna, lo cubren las pruebas automáticas (R-37).
+
+### En el celular (390 px, con la app instalada)
+
+17. **Registro e importador (C1).**
+    - En Registro, la tarjeta de «PRUEBA-08P2-1» muestra «Pago: …» y el chip «Revisar fechas de pago» sin desbordar.
+    - En el importador subo el archivo B y **solo previsualizo**: las tablas de `PAGOS` son tarjetas, los botones se tocan sin errar y no hay scroll horizontal.
+    - En el detalle de «PRUEBA-08P2-4», «Editar forma de pago»: pongo el adelanto después de la llegada, el aviso se lee completo bajo su fila y cierro **sin guardar**.
+18. **Pagos comprometidos (A).** Enciendo «Mostrar pagados»: la última tarjeta es «Pagado (últimos 12 meses)», en gris, y su total no suma en los KPIs. Paso a «Todo en soles (referencial)»: la frase del tipo de cambio se lee entera y cada parte conserva su monto en dólares. Sin scroll horizontal.
+
+### Limpieza
+
+19. **Limpieza (A, escribe), en este orden.**
+    1. En «PRUEBA-08P2-2», **[Desmarcar] el adelanto antes de cancelar**, con el motivo «PRUEBA BK». Si se cancela con el pago marcado, sigue saliendo en «Mostrar pagados» durante 12 meses.
+    2. «Cancelar compra» en «PRUEBA-08P2-2», con el motivo «PRUEBA BK, se cancela al terminar».
+    3. Desestimo «PRUEBA-08P2-1», «PRUEBA-08P2-3» y «PRUEBA-08P2-4», con el mismo motivo, y cancelo el embarque «PRUEBA-08P2-EMB».
+    4. Si se recorrió la primera parte, «PRUEBA-08P-2» quedó cancelada con una cuota pagada (paso 16 de aquella): la abro y la desmarco igual.
+    5. Con «Mostrar pagados» encendido, busco en Pagos comprometidos el número (C-…) de cada compra de prueba: no queda ninguna. Las compras siguen en Registro como canceladas o desestimadas, con su historial.
+
+Además, en cada paso: no hay errores en la consola.
+
+Los criterios 17 a 23 de la ficha quedan cubiertos así: 17 en los pasos 3 a 5; 18 en el 2; 19 en el 6 al 8; 20 en el 9 al 13; 21 en el 14; 22 en el 15; y 23 en el 10 y el 16. El 24 es de las puertas automáticas.
+
+**Validación de negocio (Javier).**
+- ¿Vas a completar las compras actuales con la hoja `PAGOS`? ¿Desde qué fecha de pago quieres cargar lo ya pagado?
+- **Antes de cargar:** 37 compras de proveedores de EE. UU. siguen registradas en soles. Conviene corregir su moneda primero, porque cambiarla después no convierte los montos de los pagos. ¿Las corregimos ya?
+- ¿Los avisos de fecha ayudan o hacen ruido?
+- ¿Siguen valiendo los valores por defecto (ficha §11)?
+  - **573:** el aviso de crédito lejano sale a más de 180 días de la última llegada.
+  - **577:** «Mostrar pagados» trae los últimos 12 meses, en una sola columna.

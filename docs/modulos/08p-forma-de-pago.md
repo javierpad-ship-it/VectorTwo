@@ -1,6 +1,6 @@
 # 08p · Forma de pago de las compras y hoja de pagos comprometidos
 
-> **Estado: E1 construida (0.40.0) el 2026-12-20, en la rama `pagos-08p` sobre la `0.39.2 · Sin OC` (`f610dab`); falta el hito BK con Javier (sección BK de `docs/pruebas/cowork-checklist.md`). E2 (`0.40.1 · Pagos`) sin construir.** Migraciones `0065` (marcador `08P1`) y `0066` (marcador `08P1b`, ajustes tras QA y seguridad) aplicadas en Vector2 el 2026-12-20, antes del código. Decisiones 570 a 584 registradas en `docs/DECISIONES.md`. Lo que se apartó de esta especificación al construir está en **§14**; el resto del documento es la especificación tal como se aprobó.
+> **Estado: E1 y E2 construidas.** E1 (`0.40.0 · Pagos`) el 2026-12-20 y E2 (`0.40.1 · Pagos`) el 2026-12-23. **Falta el hito BK con Javier en sus dos partes** (sección BK de `docs/pruebas/cowork-checklist.md`). Migraciones `0065` (marcador `08P1`) y `0066` (marcador `08P1b`, ajustes tras QA y seguridad) aplicadas en Vector2 el 2026-12-20, y `0067` (marcador `08P2`) el 2026-12-22, siempre antes del código. Decisiones 570 a 584 (ficha) y 585 a 589 (al construir la E2) registradas en `docs/DECISIONES.md`. Lo que se apartó de esta especificación al construir está en **§14** (E1) y **§15** (E2); el resto del documento es la especificación tal como se aprobó.
 >
 > Especificación del `arquitecto` (opus), 2026-12-18, ajustada el 2026-12-20 con la revisión independiente del `arquitecto-revisor` (opus), la T0 medida y las respuestas de Javier del 2026-12-20 (§13). **Se publica en dos entregas**: E1 · `0.40.0 · Pagos` y E2 · `0.40.1 · Pagos` (§1.1).
 >
@@ -15,9 +15,9 @@
 > - **Numeración (la da el coordinador):**
 >   - ficha `08p`;
 >   - E1: migración **`0065`**, marcador **`08P1`**, versión **`0.40.0 · Pagos`** (versión menor: tabla nueva, rutas nuevas y una pantalla nueva);
->   - E2: migración **siguiente libre al cerrar** (decisión 48; hoy sería la `0067`, porque la `0066` la tomó la E1), marcador **`08P2`**, versión **`0.40.1 · Pagos`**;
+>   - E2: migración **`0067`** (la siguiente libre al cerrar, decisión 48; la `0066` la tomó la E1), marcador **`08P2`**, versión **`0.40.1 · Pagos`**;
 >   - sin «M8» en los nombres de versión, porque `tests/ux10.textos.test.ts` lo prohíbe en `src/`;
->   - **decisiones 570 a 584** (la 08o usó de la 560 a la 566);
+>   - **decisiones 570 a 584** (la 08o usó de la 560 a la 566) y **585 a 589**, tomadas al construir la E2;
 >   - **hito BK** del checklist (E1) y **BK, segunda parte** (E2);
 >   - commits `M8:`.
 > - **Sin datos reales.** Proveedores «Proveedor Norte» (importación, USD, sin IGV) y «Taller Sur» (local, PEN, con IGV). Compras `C-000201` (en negociación), `C-000202` (OC 4601, confirmada), `C-000203` (confirmada, sin forma de pago, sin número de OC), `C-000204` (en aprobación JPA, sin forma de pago) y `C-000205` (importada en negociación, sin forma de pago). Usuarios: admin A, planner P, gerente de compras G, comprador C1 (creó `C-000201`) y comprador C2. Cifras inventadas.
@@ -919,3 +919,8 @@ El hito BK de la E1 está en `docs/pruebas/cowork-checklist.md`, en la PC y en e
 - **Referencias guardadas con un apóstrofo seguido de `=`, `+`, `-` o `@`.** Al importar se quita ese apóstrofo, así que la clave del archivo ya no coincide con la guardada y la compra o el proveedor se duplicarían al reimportar. Contado en producción el 2026-12-23: 0 compras y 0 proveedores.
 - **`compra_escribir_pagos_si_faltan` (interna, `0067`) no rechaza un actor no reconocido.** Hoy no es alcanzable: solo la llaman `importar_compra_con_pagos` y `completar_pagos_compra`, que sí lo comprueban. Agregar la guarda en la próxima migración que la toque.
 - **Orden de las comprobaciones en el importador.** Hoy la forma de pago del archivo se compara con la guardada antes de mirar el permiso del comprador, así que el resultado le dice si coincide. No revela nada nuevo mientras el comprador vea las compras ajenas. Si algún día deja de verlas, la comprobación de permiso debe ir antes.
+- **«Confirmar ingreso» en dos renglones** a 1024 px en el detalle, y **`hojaATabla`**, que congela la pestaña con un Excel cuyo rango llega a la última fila (afecta a los demás importadores y a la hoja `COMPRAS`, no a `PAGOS`). Los dos están en «Pendientes menores de código» de `docs/PLAN.md` §5.
+
+### 15.5 Hito y decisiones
+
+El hito está en `docs/pruebas/cowork-checklist.md`, sección BK, segunda parte (criterios 17 a 23). Para probar `PAGADO_EL` sin tocar compras reales se usa una compra de prueba creada con la carga inicial, la única vía que deja una compra con OC emitida y sin forma de pago. Los puntos de §15.1 y §15.2 que un lector futuro podría cuestionar son las decisiones 585 (`completar_pagos_compra`), 586 (qué es «iguales» y que la nota no cuenta), 587 (avisos en `reporte.pagos`), 588 (compra ambigua) y 589 (regla del monto).

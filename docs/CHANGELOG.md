@@ -2,6 +2,48 @@
 
 Formato: versión (`APP_VERSION` en `src/lib/version.ts`), fecha, módulo, qué cambió.
 
+## 0.40.1 · Pagos — 2026-12-23
+
+Ficha 08p (M8), segunda y última entrega (E2). La `0.40.0` creó la forma de pago y la hoja «Pagos comprometidos», pero las compras que ya existían quedaron sin ella y había que completarlas una por una. Desde esta versión se cargan todas juntas desde Excel, también lo que ya se pagó. La hoja puede verse además en soles y con lo pagado, y el sistema avisa cuando la fecha de un pago no calza con la llegada de la mercadería. Parche previsto en la decisión 583. Decisiones nuevas, 585 a 589; hito: sección BK del checklist, segunda parte, pendiente (la primera también).
+
+### Cambios visibles
+
+- **Hoja `PAGOS` en el importador de compras.** La plantilla trae una hoja nueva, `PAGOS`, con una fila por parte de pago: `PROVEEDOR` y `REFERENCIA` (dicen de qué compra es), `CON_IGV` (SI o NO; basta en una fila de la compra; vacío, SI en soles y NO en dólares), `TIPO` (ADELANTO, CONTADO o CREDITO), `FECHA`, `MONTO`, `NOTA` y `PAGADO_EL`. La guía de la pantalla y la hoja INSTRUCCIONES explican las cinco modalidades con ejemplos.
+- **Un archivo solo con `PAGOS` completa compras que ya existen.** No hace falta volver a cargar las compras: se deja `COMPRAS` vacía y se llena `PAGOS`. El importador salta el paso de elegir columnas, muestra qué compras se completan, cuántas partes entran ya pagadas y cuántas por pagar, y no crea ni cambia nada más de esas compras.
+- **Qué entra y qué no.**
+  - Una compra que ya tiene forma de pago no se sobrescribe: si es la misma, dice «Ya la tenía igual»; si es otra, «Ya tiene otra forma de pago», y se edita en su detalle. Subir dos veces el mismo archivo no duplica nada.
+  - Una fila con un error deja sin cargar la forma de pago de **esa compra** completa, nunca a medias; las demás compras entran. Si la compra es nueva, se crea igual y queda «Sin forma de pago».
+  - Un monto ambiguo se rechaza en lugar de adivinarse: el punto es el decimal y la coma solo separa miles, así que «1,5» y «1.234,56» no entran.
+  - Si dos compras comparten proveedor y referencia, no se elige ninguna: se completan en su detalle.
+  - Que los pagos no sumen el valor de la compra solo da un aviso, como en la pantalla.
+  - Las filas que no entran salen en su propia tabla, con el número de fila de Excel y el motivo, y se bajan en CSV.
+- **`PAGADO_EL` carga lo ya pagado.** Lleva la fecha real del pago y deja la parte marcada a nombre de quien importa. Solo lo usan el administrador, el planner y el gerente de compras, y solo en compras con la OC emitida. Al comprador se le rechaza la forma de pago de esa compra, con el motivo.
+- **Pagos comprometidos.**
+  - «Todo en soles (referencial)», en el filtro Moneda, junta soles y dólares en un solo bloque al tipo de cambio de los parámetros teóricos, que se lee en pantalla. Cada pago en dólares conserva debajo su monto original: se sigue pagando en dólares.
+  - «Mostrar pagados» suma la columna gris «Pagado (últimos 12 meses)», con la fecha y quién lo marcó. No entra en los totales de lo comprometido. Incluye pagos de compras que después se cancelaron.
+  - El Excel trae **tres hojas**: `PAGOS` (una fila por parte), `POR_MES` (por proveedor y mes, con un total por moneda) y `SIN_FORMA_DE_PAGO` (las compras que faltan).
+- **Avisos de fecha contra las llegadas.** Un adelanto posterior a la llegada, un contado a más de un mes de ella, un crédito a más de 180 días de la última llegada, un pago anterior a la fecha de la compra o un adelanto posterior a otro pago dan un aviso. **No bloquean** ni mueven la fecha escrita. Se recalculan solos: si se mueve el embarque, el aviso aparece o desaparece.
+- **Registro de compras.** Columna «Forma de pago» con la modalidad en corto («Adel. + créd. 1+2»), y dos chips con su filtro en «Más filtros»: «Pagos no cuadran» y «Revisar fechas de pago».
+- **Correo a SA.** Incluye la forma de pago (cada parte con su fecha y monto, y el total) o la frase «Sin forma de pago». El envío automático sigue apagado: el texto se ve en la vista previa de «Enviar a SA por correo…».
+
+### Cómo completar las compras actuales
+
+1. En Compras › Pagos comprometidos, «Descargar Excel» y abrir la hoja **`SIN_FORMA_DE_PAGO`**: trae el proveedor, la referencia, el valor sin IGV y cómo completar cada compra.
+2. En el importador de compras, «Descargar plantilla (Excel)». Copiar `PROVEEDOR` y `REFERENCIA` de aquella hoja a la hoja `PAGOS` de la plantilla, una fila por cada parte de pago, y escribir tipo, fecha y monto. Lo ya pagado lleva además `PAGADO_EL`.
+3. Subir el archivo, revisar la vista previa y aplicar.
+
+La hoja `PAGOS` del Excel de Pagos comprometidos es **un reporte y no se importa**: se llama igual, pero tiene otras columnas y el importador la rechaza. La que se llena es la de la plantilla.
+
+**Antes de cargar: la moneda de las compras de EE. UU.** Siguen registradas en soles 37 compras de proveedores de EE. UU., aunque se les paga en dólares. Conviene corregir su moneda **antes** de cargar sus pagos. Si se cargan primero, los montos se guardan como soles y, con `CON_IGV` vacío, como si llevaran IGV; al cambiar después la moneda, las cifras no se convierten, y una parte ya pagada no se puede editar sin desmarcarla.
+
+### Técnico
+
+- Migración `0067_importar_forma_de_pago.sql` (marcador `08P2`), aplicada en Vector2 el 2026-12-22, antes del código: `importar_compra_con_pagos` (envoltorio atómico de `importar_compra`), `completar_pagos_compra` (compra existente sin partes, también con OC emitida) y la interna `compra_escribir_pagos_si_faltan`. No cambia ninguna tabla ni función existente. Humo `scripts/humo-0067.sql` (40 comprobaciones).
+- API, solo campos y parámetros añadidos: `POST /api/compras/importar` acepta `pagos` (y `filas` vacía si los trae) y responde `reporte.pagos`; `GET /api/compras` suma `forma_pago=no_cuadra|con_avisos`; `GET /api/compras/pagos` suma `tc_usd` y `?pagados=1`. Sin rutas nuevas.
+- Reglas puras en `src/lib/compras/pagos-importar.ts` y `hoja-pagos-archivo.ts`; avisos de fecha en `pagos.ts`; lectura del libro en `src/components/compras/leer-archivo-compras.ts`. Máximo de 20,000 filas en `PAGOS` y 24 partes por compra.
+- Pruebas: nueva `tests/compras.pagos.archivo.test.ts` (lee Excel de verdad) y ampliadas `compras.pagos.importar`, `compras.pagos.reglas`, `compras.pagos.handlers`, `compras.pagos.pantalla`, `pagos.hoja`, `pagos.hoja.pantalla`, `compras.correo-sa` y `compras.plantilla`.
+- Pendientes menores, sin construir: ver «Pendientes menores de código» en `docs/PLAN.md` §5.
+
 ## 0.40.0 · Pagos — 2026-12-20
 
 Ficha 08p (M8), primera entrega (E1). Pedido de Javier del 2026-12-18: «Al momento de registrar una compra, hay que poner si es que se paga a crédito, contado, si se paga a crédito, en cuántas cuotas, y si es así, cuáles serían las fechas probables de pago», y «una hojita donde pongamos el flujo de los pagos comprometidos». Hasta ahora Vector2 no sabía cuándo ni cómo se le paga a un proveedor; desde esta versión cada compra lleva su forma de pago y una hoja nueva suma, mes a mes, lo que falta pagar. Versión menor (regla de la decisión 491): tabla, rutas y pantalla nuevas. Decisiones 570 a 584; hito BK del checklist, pendiente. La segunda entrega (E2) será la `0.40.1 · Pagos`.
